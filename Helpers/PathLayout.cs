@@ -16,7 +16,7 @@ namespace Optimisation_Tool.Helpers
     ///       tweakly-benchmarks.json
     ///       tweakly-bench-ref.json
     ///     data\                              ← données fournies par Tweakly (dans le ZIP MAJ)
-    ///       nip\      Counter_Strike_2.nip, Rocket League.nip
+    ///       nip\      profils NVIDIA : globaux (Global, K, L, M) et par jeu
     ///       drivers\  PawnIO_setup.exe, PawnIOLib.dll
     ///       tools\    nvidiaProfileInspector.exe
     ///       refs\     cpu_reference.json
@@ -40,6 +40,7 @@ namespace Optimisation_Tool.Helpers
         public static string BenchRefFile   => Path.Combine(Config, "tweakly-bench-ref.json");
         public static string FanProfilesFile => Path.Combine(Config, "tweakly-fans.json");
         public static string FanWatchdogLog => Path.Combine(Config, "tweakly-fan-watchdog.log");
+        public static string WindowsHealthFile => Path.Combine(Config, "tweakly-windows-health.json");
         public static string NetworkUndoFile => Path.Combine(Config, "tweakly-network-undo.json");
 
         // Fichiers fournis (data\<sous-dossier>\)
@@ -56,6 +57,9 @@ namespace Optimisation_Tool.Helpers
         public static string GpuTuningSession => Path.Combine(Config,   "tweakly-gpu-tuning.json");
         public static string GpuTuningPolicy => Path.Combine(GpuTuningData, "evaluation_policy.json");
         public static string GpuTuningEvidence => Path.Combine(GpuTuningData, "published_tuning_evidence.json");
+        public static string RegistryRepairDirectory => Path.Combine(Config, "registry-repair");
+        public static string RegistryRepairJournal => Path.Combine(RegistryRepairDirectory, "journal");
+        public static string RegistryRepairJournalKey => Path.Combine(RegistryRepairDirectory, "journal-key.dpapi");
 
         // Dossier où chercher les profils .nip (page Nvidia, onglet « par application »)
         public static string NipFolder       => DataNip;

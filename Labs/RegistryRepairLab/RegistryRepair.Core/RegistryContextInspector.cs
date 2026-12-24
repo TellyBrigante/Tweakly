@@ -11,6 +11,7 @@ public enum RegistryInspectionCategory
     Winlogon,
     Service,
     FileAssociation,
+    SoftwareResidue,
 }
 
 public enum RegistryInspectionStatus
@@ -52,6 +53,18 @@ public sealed record RegistryInspectionProgress(
     int TotalStages,
     string Stage);
 
+public enum RegistryAssociationResolutionState
+{
+    Configured,
+    NotConfigured,
+    Unavailable,
+}
+
+public sealed record RegistryAssociationResolution(
+    RegistryAssociationResolutionState State,
+    string? ProgId = null,
+    string? Error = null);
+
 public sealed class RegistryContextInspector
 {
     private static readonly Uri RunSource = new(
@@ -66,11 +79,19 @@ public sealed class RegistryContextInspector
         "https://learn.microsoft.com/windows-hardware/drivers/install/hklm-system-currentcontrolset-services-registry-tree");
     private static readonly Uri FileAssociationSource = new(
         "https://learn.microsoft.com/windows/win32/sysinfo/hkey-classes-root-key");
+    private static readonly Uri EffectiveFileAssociationSource = new(
+        "https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-iapplicationassociationregistration-querycurrentdefault");
 
     private readonly IRegistryInspectionBackend _backend;
+    private readonly Func<string, RegistryAssociationResolution>? _associationResolver;
 
-    public RegistryContextInspector(IRegistryInspectionBackend backend) =>
+    public RegistryContextInspector(
+        IRegistryInspectionBackend backend,
+        Func<string, RegistryAssociationResolution>? associationResolver = null)
+    {
         _backend = backend;
+        _associationResolver = associationResolver;
+    }
 
     public IReadOnlyList<RegistryInspectionFinding> Inspect(
         WindowsIdentity windows,
@@ -500,10 +521,6 @@ public sealed class RegistryContextInspector
             if (lookup.State == AssociationLookupState.Exists)
                 continue;
 
-            if (lookup.State == AssociationLookupState.Missing &&
-                HasValidOpenWithProgId(association.Address, view))
-                continue;
-
             if (lookup.State == AssociationLookupState.Unreadable)
             {
                 findings.Add(Finding(
@@ -517,6 +534,15 @@ public sealed class RegistryContextInspector
                 continue;
             }
 
+            if (_associationResolver is not null)
+            {
+                AddEffectiveAssociationFinding(extension, association, view, findings);
+                continue;
+            }
+
+            if (HasValidOpenWithProgId(association.Address, view))
+                continue;
+
             findings.Add(Finding(
                 "FILE_ASSOCIATION_PROGID_MISSING",
                 RegistryInspectionCategory.FileAssociation,
@@ -527,6 +553,99 @@ public sealed class RegistryContextInspector
                     "Windows can still ask the user to choose an application."],
                 FileAssociationSource));
         }
+    }
+
+    private void AddEffectiveAssociationFinding(
+        string extension,
+        AssociationReference legacyAssociation,
+        RegistryViewId view,
+        ICollection<RegistryInspectionFinding> findings)
+    {
+        bool hasOpenWithCandidate = HasValidOpenWithProgId(legacyAssociation.Address, view);
+        RegistryAssociationResolution resolution;
+        try
+        {
+            resolution = _associationResolver!(extension) ?? new RegistryAssociationResolution(
+                RegistryAssociationResolutionState.Unavailable,
+                Error: "The Windows association resolver returned no result.");
+        }
+        catch (Exception error)
+        {
+            resolution = new RegistryAssociationResolution(
+                RegistryAssociationResolutionState.Unavailable,
+                Error: $"Resolver error: {error.GetType().Name}");
+        }
+
+        var evidence = new List<string>
+        {
+            $"Extension={extension}",
+            $"Legacy ProgID={legacyAssociation.ProgId}",
+        };
+        if (hasOpenWithCandidate)
+            evidence.Add("A registered OpenWith candidate is available.");
+
+        if (resolution.State == RegistryAssociationResolutionState.Configured &&
+            !string.IsNullOrWhiteSpace(resolution.ProgId))
+        {
+            string effectiveProgId = resolution.ProgId.Trim();
+            evidence.Add($"Effective ProgID={effectiveProgId}");
+            AssociationLookupResult effectiveLookup = LookupAssociationProgId(effectiveProgId, view);
+            if (effectiveLookup.State == AssociationLookupState.Exists)
+            {
+                evidence.Add("Windows has a registered effective association.");
+                findings.Add(Finding(
+                    "FILE_ASSOCIATION_LEGACY_REFERENCE",
+                    RegistryInspectionCategory.FileAssociation,
+                    RegistryInspectionStatus.Informational,
+                    legacyAssociation.Address,
+                    "A legacy ProgID is missing, but Windows has another registered effective association.",
+                    evidence,
+                    EffectiveFileAssociationSource));
+                return;
+            }
+
+            if (effectiveLookup.State == AssociationLookupState.Unreadable)
+                evidence.AddRange(effectiveLookup.Evidence);
+            findings.Add(Finding(
+                effectiveLookup.State == AssociationLookupState.Unreadable
+                    ? "FILE_ASSOCIATION_EFFECTIVE_PROGID_UNREADABLE"
+                    : "FILE_ASSOCIATION_EFFECTIVE_PROGID_MISSING",
+                RegistryInspectionCategory.FileAssociation,
+                effectiveLookup.State == AssociationLookupState.Unreadable
+                    ? RegistryInspectionStatus.Unreadable
+                    : RegistryInspectionStatus.Review,
+                legacyAssociation.Address,
+                effectiveLookup.State == AssociationLookupState.Unreadable
+                    ? "The effective Windows file association could not be verified."
+                    : "The effective Windows file association references a ProgID that is not registered.",
+                evidence,
+                EffectiveFileAssociationSource));
+            return;
+        }
+
+        if (resolution.State == RegistryAssociationResolutionState.NotConfigured)
+        {
+            evidence.Add("Windows has no effective default association for this extension.");
+            findings.Add(Finding(
+                "FILE_ASSOCIATION_NO_EFFECTIVE_DEFAULT",
+                RegistryInspectionCategory.FileAssociation,
+                RegistryInspectionStatus.Informational,
+                legacyAssociation.Address,
+                "The legacy ProgID is missing and Windows has no effective default association.",
+                evidence,
+                EffectiveFileAssociationSource));
+            return;
+        }
+
+        evidence.Add(resolution.Error ?? "The effective Windows association could not be queried.");
+        findings.Add(Finding(
+            "FILE_ASSOCIATION_EFFECTIVE_UNAVAILABLE",
+            RegistryInspectionCategory.FileAssociation,
+            RegistryInspectionStatus.Unreadable,
+            legacyAssociation.Address,
+            "The legacy ProgID is missing and the effective Windows association could not be queried.",
+            evidence,
+            EffectiveFileAssociationSource));
     }
 
     private bool HasValidOpenWithProgId(RegistryAddress association, RegistryViewId view)

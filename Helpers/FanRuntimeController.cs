@@ -45,14 +45,14 @@ public static class FanRuntimeController
 
             document = FanProfileStore.RefreshAutomaticCurves(document);
             if (!FanProfileStore.Save(document, out string saveError))
-                throw new IOException("Le profil actualise ne peut pas etre enregistre : " + saveError);
+                throw new IOException("Le profil actualisé ne peut pas être enregistré : " + saveError);
             await StartAsync(document).ConfigureAwait(false);
-            AppLog.Write("Ventilation : profil automatique active au demarrage.");
+            AppLog.Write("Ventilation : profil automatique activé au démarrage.");
         }
         catch (Exception ex)
         {
             StopAndRestore();
-            AppLog.Error("Ventilation : activation au demarrage ignoree, controle BIOS conserve", ex);
+            AppLog.Error("Ventilation : activation au démarrage ignorée, contrôle BIOS conservé", ex);
         }
     }
 
@@ -151,7 +151,7 @@ public static class FanRuntimeController
             return await loop.ConfigureAwait(false);
         }
 
-        return new(true, "Aucun controle logiciel actif.");
+        return new(true, "Aucun contrôle logiciel actif.");
     }
 
     public static FanRestorationOutcome StopAndRestore()
@@ -189,8 +189,8 @@ public static class FanRuntimeController
             StringComparer.Ordinal);
         DateTimeOffset previous = DateTimeOffset.UtcNow;
         bool firstTick = true;
-        string stopReason = "Le controle du BIOS a ete restaure.";
-        FanRestorationOutcome restoration = new(false, "Retour au BIOS non execute.");
+        string stopReason = "Le contrôle du BIOS a été restauré.";
+        FanRestorationOutcome restoration = new(false, "Retour au BIOS non exécuté.");
 
         try
         {
@@ -273,8 +273,8 @@ public static class FanRuntimeController
         catch (OperationCanceledException) when (watchdog.FailureToken.IsCancellationRequested)
         {
             startup.TrySetException(
-                new InvalidOperationException("Le watchdog de securite ne repond plus."));
-            stopReason = "Controle automatique arrete : le watchdog de securite ne repond plus.";
+                new InvalidOperationException("Le watchdog de sécurité ne répond plus."));
+            stopReason = "Contrôle automatique arrêté : le watchdog de sécurité ne répond plus.";
             AppLog.Write("Ventilation : " + stopReason);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -285,12 +285,12 @@ public static class FanRuntimeController
         {
             startup.TrySetException(ex);
             stopReason = "Contr\u00f4le automatique arr\u00eat\u00e9 : " + ex.GetBaseException().Message;
-            AppLog.Error("Ventilation : controle automatique interrompu", ex);
+            AppLog.Error("Ventilation : contrôle automatique interrompu", ex);
         }
         finally
         {
             startup.TrySetException(
-                new InvalidOperationException("Le controle automatique s'est arrete avant sa premiere application."));
+                new InvalidOperationException("Le contrôle automatique s'est arrêté avant sa première application."));
             bool ownsCleanup;
             lock (Sync)
             {
@@ -315,7 +315,7 @@ public static class FanRuntimeController
             }
             else
             {
-                restoration = new(true, "Le controle du BIOS a deja ete restaure.");
+                restoration = new(true, "Le contrôle du BIOS a déjà été restauré.");
             }
         }
 
@@ -333,7 +333,7 @@ public static class FanRuntimeController
             }
             catch (Exception ex)
             {
-                AppLog.Error("Ventilation : mise a jour de l'interface ignoree", ex);
+                AppLog.Error("Ventilation : mise à jour de l'interface ignorée", ex);
             }
         }
     }
@@ -349,7 +349,7 @@ public static class FanRuntimeController
             }
             catch (Exception ex)
             {
-                AppLog.Error("Ventilation : notification d'arret ignoree", ex);
+                AppLog.Error("Ventilation : notification d'arrêt ignorée", ex);
             }
         }
     }
@@ -387,7 +387,7 @@ public static class FanRuntimeController
         lock (Sync)
         {
             if (!ReferenceEquals(_session, session) || _configuration is null)
-                throw new OperationCanceledException("Le controle de ventilation a ete arrete.");
+                throw new OperationCanceledException("Le contrôle de ventilation a été arrêté.");
             return _configuration;
         }
     }

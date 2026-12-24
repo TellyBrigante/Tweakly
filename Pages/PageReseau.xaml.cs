@@ -172,7 +172,7 @@ namespace Optimisation_Tool.Pages
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "DNS", chDNS, actual.NetDNS);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Mise en veille adaptateur", chPower, actual.AdapterPower);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "WPAD", chWPAD, actual.WPAD);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Bridage reseau", chThr, actual.NetThrottle);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Bridage réseau", chThr, actual.NetThrottle);
 
             Helpers.TweakFeedback.ApplyDetectedState(ChkNagle, actual.Nagle, _main.Log, "Nagle");
             Helpers.TweakFeedback.ApplyDetectedState(ChkNetDNS, actual.NetDNS, _main.Log, "DNS");

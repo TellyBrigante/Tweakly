@@ -143,7 +143,7 @@
                             </Border>
                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="13,0,12,0">
                                 <TextBlock Text="Dossier Windows Prefetch" Style="{StaticResource CleanRowTitle}"/>
-                                <TextBlock Text="Données de préchargement accumulées par Windows."
+                                <TextBlock Text="Accélère l'ouverture des logiciels. À vider seulement en cas de souci : les premiers lancements seront plus lents."
                                            Style="{StaticResource CleanRowDesc}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="3" VerticalAlignment="Center">
@@ -170,7 +170,7 @@
                             </Border>
                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="13,0,12,0">
                                 <TextBlock Text="Cache de shaders DirectX" Style="{StaticResource CleanRowTitle}"/>
-                                <TextBlock Text="Shaders compilés, régénérés automatiquement au besoin."
+                                <TextBlock Text="Libère de la place, mais les jeux recompilent leurs shaders : saccades possibles aux premières parties."
                                            Style="{StaticResource CleanRowDesc}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="3" VerticalAlignment="Center">
@@ -197,7 +197,7 @@
                             </Border>
                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="13,0,12,0">
                                 <TextBlock Text="Cache GL &amp; shaders NVIDIA" Style="{StaticResource CleanRowTitle}"/>
-                                <TextBlock Text="Caches OpenGL et shaders du pilote NVIDIA."
+                                <TextBlock Text="Même effet que ci-dessus : à vider surtout si un jeu affiche mal ou plante."
                                            Style="{StaticResource CleanRowDesc}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="3" VerticalAlignment="Center">
@@ -251,7 +251,7 @@
                             </Border>
                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="13,0,12,0">
                                 <TextBlock Text="Journaux d'événements Windows" Style="{StaticResource CleanRowTitle}"/>
-                                <TextBlock Text="Peuvent atteindre plusieurs Go avec le temps."
+                                <TextBlock Text="Vide les journaux secondaires. Ceux qui servent à diagnostiquer une panne sont conservés."
                                            Style="{StaticResource CleanRowDesc}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="3" VerticalAlignment="Center">

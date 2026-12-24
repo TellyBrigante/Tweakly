@@ -24,7 +24,23 @@ jobs:
         run: dotnet build Tweakly.csproj -c Release --nologo
 
       - name: Audit NuGet vulnerabilities
-        run: dotnet list Tweakly.csproj package --vulnerable --include-transitive
+        shell: pwsh
+        run: |
+          $report = dotnet list Tweakly.csproj package --vulnerable --include-transitive --format json
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet audit failed.' }
+          $audit = ($report -join "`n") | ConvertFrom-Json
+          $report | Write-Output
+          foreach ($project in $audit.projects) {
+            foreach ($framework in $project.frameworks) {
+              foreach ($package in @($framework.topLevelPackages) + @($framework.transitivePackages)) {
+                foreach ($vulnerability in $package.vulnerabilities) {
+                  if ($vulnerability.severity -in @('High', 'Critical')) {
+                    throw "Vulnerable dependency: $($package.id) ($($vulnerability.severity))"
+                  }
+                }
+              }
+            }
+          }
 
       - name: Test Tweakly helpers and registry rules
         run: dotnet run --project Tweakly.RegistryTests/Tweakly.RegistryTests.csproj -c Release
@@ -37,3 +53,12 @@ jobs:
 
       - name: Test registry repair core
         run: dotnet run --project Labs/RegistryRepairLab/RegistryRepair.Tests/RegistryRepair.Tests.csproj -c Release
+
+      - name: Test Windows health report without real system changes
+        run: dotnet run --project Tweakly.RegistryTests/Tweakly.RegistryTests.csproj -c Release -- --windows-health
+
+      - name: Test maintenance workflows without real system changes
+        run: dotnet run --project Tweakly.RegistryTests/Tweakly.RegistryTests.csproj -c Release -- --maintenance-workflows
+
+      - name: Test shipped NVIDIA profiles
+        run: dotnet run --project Tweakly.RegistryTests/Tweakly.RegistryTests.csproj -c Release -- --nvidia-profiles

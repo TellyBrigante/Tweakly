@@ -41,7 +41,7 @@ public sealed class NvidiaSmiTelemetrySource : IGpuTelemetrySource
 
         var startInfo = new ProcessStartInfo
         {
-            FileName = "nvidia-smi",
+            FileName = NvidiaSmiLocator.Path,
             Arguments = $"--query-gpu={Query} --format=csv,noheader,nounits --loop-ms={intervalMs}",
             UseShellExecute = false,
             RedirectStandardOutput = true,

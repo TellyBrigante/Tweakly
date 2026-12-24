@@ -52,6 +52,7 @@ namespace Optimisation_Tool.Helpers
             public double CpuWaitMs;            // le thread du jeu ATTENDAIT (bloqué) pendant la frame
             public double GpuBusyMs;
             public DropCause Cause;
+            public bool SuspectedShaderCompilation;
             /// <summary>true si le jeu CALCULAIT (CpuBusy domine) → moteur. false s'il ATTENDAIT.</summary>
             public bool GameWasComputing;
         }
@@ -366,11 +367,11 @@ namespace Optimisation_Tool.Helpers
         }
 
         /// <summary>
-        /// Marque les drops shader-compile UNIQUEMENT si la signature est prouvée :
+        /// Repère une hypothèse de compilation sans remplacer la cause mesurée :
         /// concentrés dans les 30 premières s ET amplitude décroissante (2e moitié des
-        /// drops précoces < 70 % de la 1re). Sans décroissance = pas du shader.
+        /// drops précoces < 70 % de la 1re). Ce motif ne prouve pas une compilation.
         /// </summary>
-        private static void MarkShaderCompile(List<Drop> drops)
+        internal static void MarkShaderCompile(List<Drop> drops)
         {
             var early = drops.Where(d => d.TimeMs < 30000).OrderBy(d => d.TimeMs).ToList();
             if (early.Count < 3) return;
@@ -378,7 +379,7 @@ namespace Optimisation_Tool.Helpers
             double a1 = early.Take(half).Average(d => d.FrameTimeMs);
             double a2 = early.Skip(half).Average(d => d.FrameTimeMs);
             if (a2 < a1 * 0.7)
-                foreach (var d in early) d.Cause = DropCause.ShaderCompile;
+                foreach (var d in early) d.SuspectedShaderCompilation = true;
         }
 
         private static double CpuGlobalAtDrops(List<Drop> drops, List<SysSample> samples)
@@ -440,12 +441,12 @@ namespace Optimisation_Tool.Helpers
                 });
 
             // (3) Shader compile (rassure, pas de coupable)
-            int shaderN = r.Drops.Count(d => d.Cause == DropCause.ShaderCompile);
+            int shaderN = r.Drops.Count(d => d.SuspectedShaderCompilation);
             if (shaderN >= 3)
                 list.Add(new Recommendation
                 {
-                    Title = "Saccades en début de partie : compilation de shaders",
-                    Explanation = $"{shaderN} saccades dans les 30 premières secondes, amplitude décroissante = signature de la compilation de shaders. Normal sur la 1re partie d'une map ; ne se reproduira pas tant que les pilotes GPU ne changent pas.",
+                    Title = "Saccades initiales : compilation de shaders possible",
+                    Explanation = $"{shaderN} saccades d'amplitude décroissante dans les 30 premières secondes. Une compilation de shaders est une hypothèse, pas une cause confirmée. Les mesures CPU/GPU restent prises en compte ; comparer avec une seconde capture dans les mêmes conditions.",
                     Severity = RecoSeverity.Info,
                 });
 

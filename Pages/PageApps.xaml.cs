@@ -106,6 +106,9 @@ namespace Optimisation_Tool.Pages
         private          ICollectionView?                   _view;
         private          bool                               _loaded   = false;
         private          bool                               _updating = false;
+        private bool _loading;
+        private bool _uninstalling;
+        private bool IsBusy => _loading || _updating || _uninstalling;
         private          CancellationTokenSource?           _updateCts;
         private          List<Leftover>                     _pendingCleanup = new();
 
@@ -141,52 +144,73 @@ namespace Optimisation_Tool.Pages
 
         // ── Chargement ────────────────────────────────────────────────────────
 
-        private async Task LoadAppsAsync()
+        private async Task LoadAppsAsync(
+            Func<List<AppItem>>? readApplications = null,
+            Action<string>? log = null)
         {
-            BtnRefresh.IsEnabled      = false;
-            BtnDesinstaller.IsEnabled = false;
-            BtnUpdateAll.IsEnabled    = false;
-            TxtStatus.Text            = "Chargement de la liste des applications…";
-            TxtAppCount.Text          = "";
-            _apps.Clear();
-
-            var list = await Task.Run(LoadFromRegistry);
-
-            foreach (var a in list.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
+            if (IsBusy) return;
+            _loading = true;
+            try
             {
-                // Stats vivantes : chaque changement de statut re-calcule le bandeau
-                // (les items sont recréés à chaque LoadAppsAsync → pas de fuite d'abonnement).
-                a.PropertyChanged += (_, ev) =>
+                Action<string> writeLog = log ?? _main.Log;
+                BtnRefresh.IsEnabled      = false;
+                BtnDesinstaller.IsEnabled = false;
+                BtnUpdateAll.IsEnabled    = false;
+                TxtStatus.Text            = "Chargement de la liste des applications…";
+                TxtAppCount.Text          = "";
+                _apps.Clear();
+
+                var list = await Task.Run(readApplications ?? LoadFromRegistry);
+
+                foreach (var a in list.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    if (ev.PropertyName == nameof(AppItem.UpdateStatus))
-                        Dispatcher.BeginInvoke(UpdateStats);
-                };
-                _apps.Add(a);
+                    // Stats vivantes : chaque changement de statut re-calcule le bandeau
+                    // (les items sont recréés à chaque LoadAppsAsync → pas de fuite d'abonnement).
+                    a.PropertyChanged += (_, ev) =>
+                    {
+                        if (ev.PropertyName == nameof(AppItem.UpdateStatus))
+                            Dispatcher.BeginInvoke(UpdateStats);
+                    };
+                    _apps.Add(a);
+                }
+
+                UpdateCount();
+                TxtStatus.Text       = $"{_apps.Count} application(s) chargée(s). Récupération des IDs Winget…";
+                writeLog($"Applications : {_apps.Count} application(s) trouvée(s).");
+
+                // Phase 2 : IDs Winget en arrière-plan
+                var ids = await Task.Run(() => LoadWingetIds());
+
+                if (ids.Count > 0)
+                {
+                    foreach (var a in _apps)
+                        if (ids.TryGetValue(a.Name, out var id)) a.WingetId = id;
+
+                    writeLog($"Applications : {ids.Count} ID(s) Winget récupéré(s).");
+                }
+                else
+                {
+                    TxtStatus.Text = "Prêt (Winget non disponible ou liste vide).";
+                    return;
+                }
+
+                // Phase 3 : vérification des mises à jour
+                await CheckAllUpdatesAsync();
             }
-
-            UpdateCount();
-            BtnRefresh.IsEnabled = true;
-            TxtStatus.Text       = $"{_apps.Count} application(s) chargée(s). Récupération des IDs Winget…";
-            _main.Log($"Applications : {_apps.Count} application(s) trouvée(s).");
-
-            // Phase 2 : IDs Winget en arrière-plan
-            var ids = await Task.Run(() => LoadWingetIds());
-
-            if (ids.Count > 0)
+            catch (Exception ex)
             {
-                foreach (var a in _apps)
-                    if (ids.TryGetValue(a.Name, out var id)) a.WingetId = id;
-
-                _main.Log($"Applications : {ids.Count} ID(s) Winget récupéré(s).");
+                foreach (AppItem app in _apps.Where(item => item.UpdateStatus == UpdateStatus.Checking))
+                    app.UpdateStatus = UpdateStatus.Unknown;
+                TxtStatus.Text = "Chargement des applications interrompu : " + ex.Message;
+                AppLog.Error("Applications : chargement", ex);
             }
-            else
+            finally
             {
-                TxtStatus.Text = "Prêt (Winget non disponible ou liste vide).";
-                return;
+                _loading = false;
+                BtnRefresh.IsEnabled = true;
+                BtnDesinstaller.IsEnabled = DgApps.SelectedItem != null;
+                BtnUpdateAll.IsEnabled = _apps.Any(item => item.UpdateStatus == UpdateStatus.UpdateAvailable);
             }
-
-            // Phase 3 : vérification des mises à jour
-            await CheckAllUpdatesAsync();
         }
 
         // ── Vérification des mises à jour ─────────────────────────────────────
@@ -203,7 +227,20 @@ namespace Optimisation_Tool.Pages
             TxtStatus.Text = "Vérification des mises à jour…";
             foreach (var a in withId) a.UpdateStatus = UpdateStatus.Checking;
 
-            var upgrades = await Task.Run(() => LoadWingetUpgrades());
+            var check = await Task.Run(() => LoadWingetUpgrades());
+            if (!check.Success)
+            {
+                foreach (var a in withId)
+                {
+                    a.AvailableVersion = "";
+                    a.UpdateStatus = UpdateStatus.Unknown;
+                }
+                BtnUpdateAll.IsEnabled = false;
+                TxtStatus.Text = "Vérification impossible : " + check.Error;
+                _main.Log("Applications : " + TxtStatus.Text);
+                return;
+            }
+            var upgrades = check.Value;
 
             foreach (var a in withId)
             {
@@ -227,25 +264,40 @@ namespace Optimisation_Tool.Pages
             _main.Log($"Applications : vérification terminée — {count} mise(s) à jour disponible(s).");
         }
 
-        private Dictionary<string, string> LoadWingetUpgrades()
+        private ProbeResult<Dictionary<string, string>> LoadWingetUpgrades()
         {
-            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                var raw = RunWinget("upgrade --include-unknown --accept-source-agreements --disable-interactivity");
-                if (!string.IsNullOrWhiteSpace(raw))
-                    ParseWingetUpgrade(raw, dict);
+                var raw = RunWinget("upgrade --include-unknown --accept-source-agreements --disable-interactivity", out int exit);
+                return ParseWingetUpgradeResult(exit, raw);
             }
-            catch (Exception ex) { _main.Log($"Applications : LoadWingetUpgrades — {ex.Message}"); }
-            return dict;
+            catch (Exception ex)
+            {
+                return ProbeResult<Dictionary<string, string>>.Unavailable(new(), ex.Message);
+            }
+        }
+
+        internal static ProbeResult<Dictionary<string, string>> ParseWingetUpgradeResult(int exit, string output)
+        {
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (exit == WingetCli.UpdateNotApplicable)
+                return ProbeResult<Dictionary<string, string>>.Available(dict);
+            if (exit != 0)
+                return ProbeResult<Dictionary<string, string>>.Unavailable(dict, $"Winget a renvoyé 0x{exit:X8}.");
+
+            ParseWingetUpgrade(output, dict);
+            return dict.Count > 0
+                ? ProbeResult<Dictionary<string, string>>.Available(dict)
+                : ProbeResult<Dictionary<string, string>>.Unavailable(dict, "Réponse Winget vide ou non reconnue.");
         }
 
         // Lance winget et retourne sa sortie.
         // Tente d'abord en contexte utilisateur (de-élevé) car winget ne fonctionne pas bien
         // dans un process admin. chcp 65001 force UTF-8 pour éviter les problèmes d'encodage.
         // Fallback direct si la de-élévation échoue.
-        private string RunWinget(string arguments)
+        private string RunWinget(string arguments, out int exitCode)
         {
+            exitCode = -1;
             // Tentative 1 : de-élevé via token explorer
             try
             {
@@ -262,7 +314,8 @@ namespace Optimisation_Tool.Pages
                         raw = Regex.Replace(raw, "\x1B\\[[0-9;?]*[A-Za-z]", ""); // strip ANSI colors
                         if (!string.IsNullOrWhiteSpace(raw))
                         {
-                            _main.Log($"Applications : winget OK — {raw.Length} chars.");
+                            exitCode = exit;
+                            _main.Log($"Applications : winget exit={exit} — {raw.Length} chars.");
                             return raw;
                         }
                     }
@@ -274,6 +327,7 @@ namespace Optimisation_Tool.Pages
 
             // Tentative 2 : direct (fallback)
             ProcessCommandResult direct = ProcessCommand.Run(WingetCli.UserExecutablePath, arguments, 60_000);
+            exitCode = direct.ExitCode;
             if (direct.Success)
             {
                 string raw = Regex.Replace(direct.Output, "\x1B\\[[0-9;?]*[A-Za-z]", "");
@@ -294,23 +348,42 @@ namespace Optimisation_Tool.Pages
 
         private static void ParseWingetUpgrade(string output, Dictionary<string, string> dict)
         {
-            // Structure d'une ligne winget upgrade : Nom...  Id  VersionActuelle  Disponible  [Source]
-            // On repère le token ID, puis la version disponible = 2 tokens après l'ID.
-            foreach (var rawLine in output.Split('\n'))
+            foreach (var row in ReadWingetRows(output, upgrades: true))
+                if (!string.IsNullOrEmpty(row.Available) && row.Available != "<")
+                    dict.TryAdd(row.Id, row.Available);
+        }
+
+        private static IEnumerable<(string Name, string Id, string Available)> ReadWingetRows(
+            string output, bool upgrades)
+        {
+            int idColumn = -1, versionColumn = -1, availableColumn = -1;
+            bool readingRows = false;
+            foreach (string rawLine in output.Split('\n'))
             {
-                var line   = rawLine.TrimEnd('\r').TrimEnd();
-                var tokens = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-
-                int idIdx = -1;
-                for (int k = 0; k < tokens.Length; k++)
-                    if (IsWingetId(tokens[k])) { idIdx = k; break; }
-
-                if (idIdx < 1 || idIdx + 2 >= tokens.Length) continue;
-
-                var id    = tokens[idIdx];
-                var avail = tokens[idIdx + 2];   // [Id][VersionActuelle][Disponible]
-                if (!string.IsNullOrEmpty(avail) && avail != "<")
-                    dict.TryAdd(id, avail);
+                string line = rawLine.TrimEnd('\r');
+                if (!readingRows)
+                {
+                    string trimmed = line.Trim();
+                    if (idColumn > 0 && trimmed.Length > 0 && trimmed.All(c => c is '-' or '─' or '―'))
+                    {
+                        readingRows = true;
+                        continue;
+                    }
+                    MatchCollection columns = Regex.Matches(line, @"\S.*?(?= {2,}|\t+|$)");
+                    if (columns.Count < (upgrades ? 4 : 3)) continue;
+                    idColumn = columns[1].Index;
+                    versionColumn = columns[2].Index;
+                    availableColumn = upgrades ? columns[3].Index : -1;
+                    continue;
+                }
+                if (line.Length <= versionColumn || (upgrades && line.Length <= availableColumn)) continue;
+                string name = line[..idColumn].Trim();
+                string id = line[idColumn..versionColumn].Trim();
+                if (name.Length == 0 || !IsWingetId(id)) continue;
+                string available = upgrades
+                    ? line[availableColumn..].Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? ""
+                    : "";
+                yield return (name, id, available);
             }
         }
 
@@ -318,10 +391,7 @@ namespace Optimisation_Tool.Pages
 
         // Codes d'erreur winget courants — reconnaître les cas « déjà à jour » et « rien à faire »
         // pour ne pas afficher « Échec » alors que tout va bien.
-        private static bool WingetIsBenign(int exitCode) =>
-            exitCode ==  -1978335109   // APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE
-         || exitCode ==  -1978335146   // ERROR_UPDATE_ALL_HAS_FAILURE … ou no apps to update
-         || exitCode ==  -1978335189;  // ERROR_NO_APPLICABLE_UPDATE_FOUND
+        private static bool WingetIsBenign(int exitCode) => WingetCli.IsAlreadyInstalled(exitCode);
 
         private static bool IsRuntimeUpdateUnsafeForRunningTweakly(AppItem app) =>
             app.WingetId.StartsWith("Microsoft.DotNet.", StringComparison.OrdinalIgnoreCase)
@@ -403,10 +473,7 @@ namespace Optimisation_Tool.Pages
                 _main.Log($"Applications : « {app.Name} » mise à jour avec succès.");
                 return;
             }
-            if (WingetIsBenign(exit) ||
-                output.Contains("already installed", StringComparison.OrdinalIgnoreCase) ||
-                output.Contains("déjà install", StringComparison.OrdinalIgnoreCase) ||
-                output.Contains("No applicable update", StringComparison.OrdinalIgnoreCase))
+            if (WingetIsBenign(exit))
             {
                 app.AvailableVersion = "";
                 app.UpdateStatus     = UpdateStatus.Updated;
@@ -457,13 +524,14 @@ namespace Optimisation_Tool.Pages
 
         private async void BtnUpdateOne_Click(object sender, RoutedEventArgs e)
         {
-            if (_updating) return;
+            if (IsBusy) return;
             if ((sender as Button)?.Tag is not AppItem app) return;
             if (app.UpdateStatus is UpdateStatus.Updating or UpdateStatus.Updated) return;
 
             _updating              = true;
             BtnUpdateAll.IsEnabled = false;
             BtnRefresh.IsEnabled   = false;
+            BtnDesinstaller.IsEnabled = false;
             var operationCts = new CancellationTokenSource();
             _updateCts = operationCts;
             try
@@ -484,6 +552,7 @@ namespace Optimisation_Tool.Pages
                 BtnUpdateAll.IsEnabled = _apps.Any(a => a.UpdateStatus == UpdateStatus.UpdateAvailable);
                 BtnRefresh.IsEnabled   = true;
                 _updating              = false;
+                BtnDesinstaller.IsEnabled = DgApps.SelectedItem != null;
                 if (ReferenceEquals(_updateCts, operationCts)) _updateCts = null;
                 operationCts.Dispose();
             }
@@ -491,7 +560,7 @@ namespace Optimisation_Tool.Pages
 
         private async void BtnUpdateAll_Click(object sender, RoutedEventArgs e)
         {
-            if (_updating) return;
+            if (IsBusy) return;
             var toUpdate = _apps.Where(a => a.UpdateStatus == UpdateStatus.UpdateAvailable).ToList();
             if (toUpdate.Count == 0) return;
 
@@ -555,8 +624,8 @@ namespace Optimisation_Tool.Pages
             var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                var raw = RunWinget("list --accept-source-agreements --disable-interactivity");
-                if (!string.IsNullOrWhiteSpace(raw))
+                var raw = RunWinget("list --accept-source-agreements --disable-interactivity", out int exit);
+                if (exit == 0 && !string.IsNullOrWhiteSpace(raw))
                     ParseWingetList(raw, dict);
             }
             catch (Exception ex) { _main.Log($"Applications : LoadWingetIds — {ex.Message}"); }
@@ -568,27 +637,8 @@ namespace Optimisation_Tool.Pages
 
         private static void ParseWingetList(string output, Dictionary<string, string> dict)
         {
-            // Pour chaque ligne : on cherche le 1er token au format winget ID (Éditeur.App).
-            // Tout ce qui précède = le nom. Indépendant du header, du séparateur et de la langue.
-            foreach (var rawLine in output.Split('\n'))
-            {
-                var line   = rawLine.TrimEnd('\r').TrimEnd();
-                var tokens = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-
-                int cur = 0;
-                foreach (var tok in tokens)
-                {
-                    int p = line.IndexOf(tok, Math.Min(cur, line.Length), StringComparison.Ordinal);
-                    if (p < 0) continue;
-                    if (IsWingetId(tok) && p > 0)
-                    {
-                        var name = line.Substring(0, p).Trim();
-                        if (name.Length > 0) dict.TryAdd(name, tok);
-                        break;
-                    }
-                    cur = p + tok.Length;
-                }
-            }
+            foreach (var row in ReadWingetRows(output, upgrades: false))
+                dict.TryAdd(row.Name, row.Id);
         }
 
         // ── Événements UI ─────────────────────────────────────────────────────
@@ -604,11 +654,12 @@ namespace Optimisation_Tool.Pages
 
         private void DgApps_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            BtnDesinstaller.IsEnabled = DgApps.SelectedItem != null;
+            BtnDesinstaller.IsEnabled = !IsBusy && DgApps.SelectedItem != null;
         }
 
         private async void BtnRefresh_Click(object sender, RoutedEventArgs e)
         {
+            if (IsBusy) return;
             DgApps.SelectedItem    = null;
             TxtSearch.Text         = "";
             BtnUpdateAll.IsEnabled = false;
@@ -619,6 +670,7 @@ namespace Optimisation_Tool.Pages
 
         private async void BtnDesinstaller_Click(object sender, RoutedEventArgs e)
         {
+            if (IsBusy) return;
             if (DgApps.SelectedItem is not AppItem app) return;
 
             var confirm = MessageBox.Show(
@@ -629,37 +681,62 @@ namespace Optimisation_Tool.Pages
 
             if (confirm != MessageBoxResult.Yes) return;
 
-            BtnDesinstaller.IsEnabled = false;
-            BtnRefresh.IsEnabled      = false;
-            TxtStatus.Text            = $"Désinstallation de « {app.Name} »…";
-            _main.Log($"Applications : désinstallation de « {app.Name} »…");
+            await UninstallAppAsync(app);
+        }
 
-            _pendingCleanup        = new();
-            BtnNettoyer.Visibility = Visibility.Collapsed;
-
-            var ok = await Task.Run(() => Uninstall(app));
-
-            if (ok)
+        private async Task UninstallAppAsync(
+            AppItem app,
+            Func<AppItem, bool>? uninstallApplication = null,
+            Action<string>? log = null)
+        {
+            if (IsBusy) return;
+            _uninstalling = true;
+            try
             {
-                _apps.Remove(app);
-                UpdateCount();
-                TxtStatus.Text = $"« {app.Name} » désinstallée avec succès.";
-                _main.Log($"Applications : « {app.Name} » désinstallée.");
-            }
-            else
-            {
-                TxtStatus.Text = $"Échec de la désinstallation de « {app.Name} ».";
-                _main.Log($"Applications : échec désinstallation « {app.Name} ».");
-            }
+                Action<string> writeLog = log ?? _main.Log;
+                BtnUpdateAll.IsEnabled = false;
+                BtnDesinstaller.IsEnabled = false;
+                BtnRefresh.IsEnabled      = false;
+                TxtStatus.Text            = $"Désinstallation de « {app.Name} »…";
+                writeLog($"Applications : désinstallation de « {app.Name} »…");
 
-            if (ok)
-            {
-                TxtStatus.Text = "Désinstallée. Aucun nettoyage générique n'est effectué.";
-                _main.Log("Applications : nettoyage générique volontairement désactivé — aucune appartenance fiable ne peut être prouvée.");
-            }
+                _pendingCleanup        = new();
+                BtnNettoyer.Visibility = Visibility.Collapsed;
 
-            BtnRefresh.IsEnabled      = true;
-            BtnDesinstaller.IsEnabled = DgApps.SelectedItem != null;
+                var ok = await Task.Run(() => (uninstallApplication ?? Uninstall)(app));
+
+                if (ok)
+                {
+                    _apps.Remove(app);
+                    UpdateCount();
+                    TxtStatus.Text = $"« {app.Name} » désinstallée avec succès.";
+                    writeLog($"Applications : « {app.Name} » désinstallée.");
+                }
+                else
+                {
+                    TxtStatus.Text = $"Échec de la désinstallation de « {app.Name} ».";
+                    writeLog($"Applications : échec désinstallation « {app.Name} ».");
+                }
+
+                if (ok)
+                {
+                    TxtStatus.Text = "Désinstallée. Aucun nettoyage générique n'est effectué.";
+                    writeLog("Applications : nettoyage générique volontairement désactivé — aucune appartenance fiable ne peut être prouvée.");
+                }
+
+            }
+            catch (Exception ex)
+            {
+                TxtStatus.Text = "Désinstallation interrompue : " + ex.Message;
+                AppLog.Error("Applications : désinstallation", ex);
+            }
+            finally
+            {
+                _uninstalling = false;
+                BtnRefresh.IsEnabled = true;
+                BtnDesinstaller.IsEnabled = DgApps.SelectedItem != null;
+                BtnUpdateAll.IsEnabled = _apps.Any(item => item.UpdateStatus == UpdateStatus.UpdateAvailable);
+            }
         }
 
         // ── Scan + nettoyage des résidus ──────────────────────────────────────
@@ -879,7 +956,7 @@ namespace Optimisation_Tool.Pages
         private static void DeleteScheduledTask(string taskPath)
         {
             ProcessCommandResult result = ProcessCommand.Run(
-                "schtasks", $"/delete /tn \"{taskPath}\" /f", 15_000);
+                WindowsSystemTools.PathFor("schtasks.exe"), $"/delete /tn \"{taskPath}\" /f", 15_000);
             if (result.Success) return;
 
             string detail = result.Error.Length > 0

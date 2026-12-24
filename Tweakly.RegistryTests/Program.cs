@@ -14,6 +14,24 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FanControl.Core;
 
+if (args.Contains("--maintenance-workflows", StringComparer.OrdinalIgnoreCase))
+    return await MaintenanceWorkflowTests.RunAsync(args);
+
+if (args.Contains("--windows-health", StringComparer.OrdinalIgnoreCase))
+    return WindowsHealthTests.Run();
+if (args.Contains("--windows-health-scan", StringComparer.OrdinalIgnoreCase))
+    return await WindowsHealthTests.ScanAsync(ArgumentValue(args, "--output"));
+if (args.Contains("--nvidia-profiles-driver", StringComparer.OrdinalIgnoreCase))
+    return NvidiaProfileTests.CompareWithDriver();
+if (args.Contains("--nvidia-profiles", StringComparer.OrdinalIgnoreCase))
+    return NvidiaProfileTests.Run();
+if (args.Contains("--pages-render", StringComparer.OrdinalIgnoreCase))
+    return PagesRender.Run(args);
+if (args.Contains("--windows-health-render", StringComparer.OrdinalIgnoreCase))
+    return WindowsHealthRender.Run(args);
+if (args.Contains("--windows-health-startup-roundtrip", StringComparer.OrdinalIgnoreCase))
+    return WindowsHealthTests.StartupRoundtrip();
+
 if (args.Contains("--fan-curve-render-smoke", StringComparer.OrdinalIgnoreCase))
 {
     Exception? failure = null;
@@ -685,6 +703,73 @@ if (args.Contains("--battery-power-scan", StringComparer.OrdinalIgnoreCase))
 var failures = new List<string>();
 var checks = 0;
 
+Check("Winget - mise a jour non applicable", true, WingetCli.IsAlreadyInstalled(unchecked((int)0x8A15002B)));
+Check("Winget - paquet deja installe", true, WingetCli.IsAlreadyInstalled(unchecked((int)0x8A150061)));
+Check("Winget - elevation refusee reste un echec", false, WingetCli.IsAlreadyInstalled(-1978335146));
+Check("Winget - reparation echouee reste un echec", false, WingetCli.IsAlreadyInstalled(-1978335109));
+Check("Winget - echecs groupes restent un echec", false, WingetCli.IsAlreadyInstalled(unchecked((int)0x8A15002C)));
+Check("Apps - sortie vide inconnue", false, PageApps.ParseWingetUpgradeResult(0, "").Success);
+Check("Apps - erreur reseau inconnue", false, PageApps.ParseWingetUpgradeResult(1, "source indisponible").Success);
+Check("Apps - aucune mise a jour confirmee", true,
+    PageApps.ParseWingetUpgradeResult(WingetCli.UpdateNotApplicable, "").Success);
+string upgradeTable = "Name".PadRight(12) + "Id".PadRight(15) + "Version".PadRight(12) + "Available".PadRight(12) + "Source\n" +
+    new string('-', 57) + "\n" + "Git".PadRight(12) + "Git.Git".PadRight(15) + "2.0".PadRight(12) + "2.1".PadRight(12) + "winget\n";
+var parsedUpgrade = PageApps.ParseWingetUpgradeResult(0, upgradeTable);
+Check("Apps - mise a jour reconnue", true, parsedUpgrade.Success);
+Check("Apps - version disponible preservee", "2.1", parsedUpgrade.Value.GetValueOrDefault("Git.Git"));
+Check("Apps - erreur avec tableau non acceptee", false,
+    PageApps.ParseWingetUpgradeResult(1, upgradeTable).Success);
+
+Check("Residus - fichier present conserve", false,
+    CleanupOperations.IsConfirmedMissingPath("test", _ => FileAttributes.Normal));
+Check("Residus - dossier present conserve", false,
+    CleanupOperations.IsConfirmedMissingPath("test", _ => FileAttributes.Directory));
+Check("Residus - fichier absent confirme", true,
+    CleanupOperations.IsConfirmedMissingPath("test", _ => throw new FileNotFoundException()));
+Check("Residus - dossier absent confirme", true,
+    CleanupOperations.IsConfirmedMissingPath("test", _ => throw new DirectoryNotFoundException()));
+Check("Residus - acces refuse conserve", false,
+    CleanupOperations.IsConfirmedMissingPath("test", _ => throw new UnauthorizedAccessException()));
+Check("Residus - erreur disque conserve", false,
+    CleanupOperations.IsConfirmedMissingPath("test", _ => throw new IOException()));
+Check("Nettoyage - elements ignores avertis", true, new CleanupOperationResult { Skipped = 2 }.HasWarnings);
+Check("Nettoyage - sauvegarde echouee avertie", true, new CleanupOperationResult { Errors = 1 }.HasWarnings);
+Check("Nettoyage - resultat sans erreur", false, new CleanupOperationResult().HasWarnings);
+
+var memorySamples = new Queue<ulong>(new ulong[] { 1UL << 30, 2UL << 30 });
+var memoryOk = MemoryCleaner.FreeMemory(() => memorySamples.Dequeue(), () => 2, () => { });
+Check("RAM - succes confirme", true, memoryOk.Success);
+Check("RAM - variation mesuree", 1.0, memoryOk.Value);
+var memoryPartial = MemoryCleaner.FreeMemory(() => 1UL << 30, () => 1,
+    () => throw new InvalidOperationException("standby refuse"));
+Check("RAM - echec standby remonte", false, memoryPartial.Success);
+Check("RAM - cause preservee", true, memoryPartial.Error.Contains("standby refuse"));
+Check("RAM - aucun processus traite non declare reussi", false,
+    MemoryCleaner.FreeMemory(() => 1UL << 30, () => 0, () => { }).Success);
+Check("RAM - double echec remonte", false,
+    MemoryCleaner.FreeMemory(() => 1UL << 30, () => throw new IOException("trim"),
+        () => throw new IOException("standby")).Success);
+
+var earlyDrops = new List<SessionAnalyzer.Drop>
+{
+    new() { TimeMs = 1000, FrameTimeMs = 100, Cause = SessionAnalyzer.DropCause.CpuBound },
+    new() { TimeMs = 2000, FrameTimeMs = 40, Cause = SessionAnalyzer.DropCause.GpuBound },
+    new() { TimeMs = 3000, FrameTimeMs = 30, Cause = SessionAnalyzer.DropCause.Mixed },
+    new() { TimeMs = 40000, FrameTimeMs = 20, Cause = SessionAnalyzer.DropCause.CpuBound },
+};
+SessionAnalyzer.MarkShaderCompile(earlyDrops);
+Check("Session - hypothese detectee", true, earlyDrops[0].SuspectedShaderCompilation);
+Check("Session - cause CPU conservee", SessionAnalyzer.DropCause.CpuBound, earlyDrops[0].Cause);
+Check("Session - cause GPU conservee", SessionAnalyzer.DropCause.GpuBound, earlyDrops[1].Cause);
+Check("Session - saccades tardives hors hypothese", false, earlyDrops[3].SuspectedShaderCompilation);
+
+if (args.Contains("--maintenance-regressions", StringComparer.OrdinalIgnoreCase))
+{
+    foreach (var failure in failures) Console.Error.WriteLine(failure);
+    Console.WriteLine($"Maintenance : {checks} controles, {failures.Count} echec(s).");
+    return failures.Count == 0 ? 0 : 1;
+}
+
 Check("PnP active les bits geres", 0x119,
     RegistryValueLogic.SetMaskedBits(0x101, 0x18, enabled: true));
 Check("PnP restaure sans ecraser les autres bits", 0x101,
@@ -1184,6 +1269,7 @@ try
         @"C:\Temp Source\Tweakly", @"C:\Program Files\Tweakly", @"C:\Program Files\Tweakly\Tweakly.exe");
     var expectedScript =
         "@echo off\r\n" +
+        "chcp 65001 >nul\r\n" +
         ":wait\r\n" +
         "tasklist /fi \"imagename eq Tweakly.exe\" 2>nul | find /i \"Tweakly.exe\" >nul\r\n" +
         "if not errorlevel 1 (\r\n" +

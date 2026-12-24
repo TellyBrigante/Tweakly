@@ -22,6 +22,7 @@ namespace Optimisation_Tool.Pages
     ///   • Santé système : scan EventLog uniquement sur demande, pour garder l'accueil léger.
     ///   • Matériel : SystemMonitor.Collect léger sur un timer 5 s.
     ///   • Réseau : NetworkMonitor.CollectAsync en arrière-plan.
+    ///   • État de Windows : un bilan en lecture seule par session, quand la fenêtre est au premier plan.
     ///
     /// Cohérence visuelle : UNIQUEMENT les rôles thémés (DynamicResource ThBg / ThPanel /
     /// ThText* / ThAccentIcon / ThOk / ThWarn / ThCrit / ThTrack / ThHover) → suit le thème
@@ -54,6 +55,8 @@ namespace Optimisation_Tool.Pages
         {
             _main = main;
             InitializeComponent();
+            WindowsHealth.Navigate = tag => NavigateDashboard(tag, "Diagnostic");
+            WindowsHealth.Log = _main.Log;
             _hwTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             _hwTimer.Tick += async (_, _) => await TickHardwareAsync();
         }
@@ -82,11 +85,21 @@ namespace Optimisation_Tool.Pages
             if (_heavyLoaded || !_main.IsLiveSamplingAllowed()) return;
             _heavyLoaded = true;
             _ = LoadNetworkAsync();
+            _ = WindowsHealth.StartFirstScanAsync();
         }
 
         // ═══════════════════════════════════════════════════════════════════════
         //  En-tête : date + indicateur d'état plat (LED carrée + texte, pas de pilule)
         // ═══════════════════════════════════════════════════════════════════════
+
+        /// <summary>« Tout va bien » n'est affiché que s'il n'y a vraiment aucun incident.</summary>
+        internal static (string Role, string Text) DescribeHealthBadge(int critical, int minor)
+        {
+            static string S(int count) => count > 1 ? "s" : "";
+            if (critical > 0) return ("ThCrit", $"{critical} incident{S(critical)} critique{S(critical)}");
+            if (minor > 0) return ("ThWarn", $"{minor} incident{S(minor)} mineur{S(minor)}");
+            return ("ThOk", "Aucun incident sur 7 jours");
+        }
 
         private void UpdateHeader()
         {
@@ -97,13 +110,10 @@ namespace Optimisation_Tool.Pages
             TxtHeaderSub.Text = $"{jours[(int)now.DayOfWeek]} {now.Day} {mois[now.Month]} {now.Year}  ·  Tweakly v{PageReglages.AppVersion}";
         }
 
-        private void ApplyHealthBadge(int alerts)
+        private void ApplyHealthBadge(int critical, int minor)
         {
             HeaderBadge.Visibility = Visibility.Visible;
-            string role; string txt;
-            if (alerts == 0) { role = "ThOk";   txt = "Tout va bien"; }
-            else if (alerts <= 2) { role = "ThWarn"; txt = $"{alerts} alerte{(alerts > 1 ? "s" : "")} mineure{(alerts > 1 ? "s" : "")}"; }
-            else { role = "ThCrit"; txt = $"{alerts} alertes à traiter"; }
+            (string role, string txt) = DescribeHealthBadge(critical, minor);
             HeaderBadgeLed.SetResourceReference(BackgroundProperty, role);
             TxtHeaderBadge.Text = txt;
         }
@@ -251,7 +261,7 @@ namespace Optimisation_Tool.Pages
                     TxtHealthValue.Text = "RAS";
                     TxtHealthValue.SetResourceReference(ForegroundProperty, "ThOk");
                     TxtHealthSub.Text   = "Aucun incident sur 7 jours.";
-                    ApplyHealthBadge(0);
+                    ApplyHealthBadge(0, 0);
                 }
                 else
                 {
@@ -260,7 +270,7 @@ namespace Optimisation_Tool.Pages
                     TxtHealthSub.Text   = critical > 0
                         ? $"{critical} critique{(critical > 1 ? "s" : "")} · {total - critical} mineur{(total - critical > 1 ? "s" : "")} (7 j)"
                         : $"{total} mineur{(total > 1 ? "s" : "")} sur 7 jours";
-                    ApplyHealthBadge(critical);
+                    ApplyHealthBadge(critical, total - critical);
 
                     // Lister les 3 derniers incidents (plus récents) en mini-format
                     foreach (var inc in incidents.OrderByDescending(i => i.Start).Take(3))

@@ -102,6 +102,9 @@ namespace Optimisation_Tool.Helpers
 
             foreach (string subKeyName in root.GetSubKeyNames())
             {
+                // Les adaptateurs sont numérotés (« 0000 ») ; « Properties » est réservé au système.
+                if (subKeyName.Length != 4 || !subKeyName.All(char.IsAsciiDigit)) continue;
+
                 try
                 {
                     using RegistryKey? key = root.OpenSubKey(subKeyName);

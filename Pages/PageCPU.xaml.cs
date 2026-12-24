@@ -255,7 +255,7 @@ namespace Optimisation_Tool.Pages
                     Helpers.VerifiedRegistry.DeleteValue(Registry.LocalMachine, hvciPath, "Enabled");
                 log(doHVCI.Value
                     ? "Memory Integrity (HVCI) : DÉSACTIVÉ — redémarrage requis."
-                    : "Memory Integrity (HVCI) : réglage Windows restauré — redémarrage requis.");
+                    : "Memory Integrity (HVCI) : réglage Windows restauré — redémarre, puis vérifie Sécurité Windows › Sécurité des appareils › Isolation du noyau.");
             }
             catch (Exception ex) { log($"HVCI : erreur — {ex.Message}"); }
         }

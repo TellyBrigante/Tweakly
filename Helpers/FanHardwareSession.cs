@@ -126,7 +126,7 @@ public sealed class FanHardwareSession : IDisposable
             EnsureSafeTemperature();
             EnsureRotating(handle);
 
-            progress?.Report(new(channel.Id, "Mesure du regime maximal", 4, 100, null, ReadHottestTemperature()));
+            progress?.Report(new(channel.Id, "Mesure du régime maximal", 4, 100, null, ReadHottestTemperature()));
             FanDutyObservation maximumObservation = await ObserveAtDutyAsync(handle, 100, cancellationToken);
             FanResponseSample maximum = maximumObservation.Sample;
             responseSamples.Add(maximum);
@@ -146,7 +146,7 @@ public sealed class FanHardwareSession : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 double duty = descendingDuties[i];
                 int percent = 10 + (int)Math.Round((i + 1) * 50.0 / Math.Max(1, descendingDuties.Length));
-                progress?.Report(new(channel.Id, $"Recherche du regime minimal - {duty:0} %", percent, duty, null, ReadHottestTemperature()));
+                progress?.Report(new(channel.Id, $"Recherche du régime minimal - {duty:0} %", percent, duty, null, ReadHottestTemperature()));
                 FanResponseSample sample = (await ObserveAtDutyAsync(handle, duty, cancellationToken)).Sample;
                 if (!sample.Stable)
                     break;
@@ -178,7 +178,7 @@ public sealed class FanHardwareSession : IDisposable
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         int percent = 65 + (int)Math.Round(((duty - restartCandidate) / 30.0) * 25);
-                        progress?.Report(new(channel.Id, $"Verification du redemarrage - essai {attempt}/3", percent, duty, null, ReadHottestTemperature()));
+                        progress?.Report(new(channel.Id, $"Vérification du redémarrage - essai {attempt}/3", percent, duty, null, ReadHottestTemperature()));
                         if (await RestartOnceAsync(handle, duty, cancellationToken)) successes++;
                     }
 
@@ -199,7 +199,7 @@ public sealed class FanHardwareSession : IDisposable
             if (!result.IsValid)
                 throw new InvalidOperationException(result.FailureReason);
 
-            progress?.Report(new(channel.Id, "Calibration validee", 100, result.MinimumStableDutyPercent,
+            progress?.Report(new(channel.Id, "Calibration validée", 100, result.MinimumStableDutyPercent,
                 result.MaximumObservedRpm, ReadHottestTemperature()));
             return new FanCalibrationExecution(channel.Id, result, responseSamples, restartSamples);
         }
@@ -271,7 +271,7 @@ public sealed class FanHardwareSession : IDisposable
 
             if (failures.Count > 0)
                 throw new AggregateException(
-                    $"Le retour au BIOS a echoue pour {failures.Count} canal(aux).",
+                    $"Le retour au BIOS a échoué pour {failures.Count} canal(aux).",
                     failures);
         }
     }
@@ -290,7 +290,7 @@ public sealed class FanHardwareSession : IDisposable
         }
 
         if (restoreError is not null)
-            throw new InvalidOperationException("Le controle du BIOS n'a pas pu etre confirme.", restoreError);
+            throw new InvalidOperationException("Le contrôle du BIOS n'a pas pu être confirmé.", restoreError);
     }
 
     public static FanHardwareRestoreReport RestoreControlsToDefault(IReadOnlyCollection<string> controlIds)
@@ -301,7 +301,7 @@ public sealed class FanHardwareSession : IDisposable
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (requested.Length == 0)
-            return new(0, 0, 0, ["Aucun canal de ventilation n'a ete transmis au watchdog."]);
+            return new(0, 0, 0, ["Aucun canal de ventilation n'a été transmis au watchdog."]);
 
         var errors = new List<string>();
         int matched = 0;

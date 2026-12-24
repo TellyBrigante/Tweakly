@@ -128,7 +128,7 @@ namespace Optimisation_Tool.Helpers
             if (!requested.HasValue) return;
             if (!actual.Success)
             {
-                string message = $"{label} : erreur - verification impossible apres application ({actual.Error}).";
+                string message = $"{label} : erreur - vérification impossible après application ({actual.Error}).";
                 messages.Add(message);
                 log(message);
                 return;

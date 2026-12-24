@@ -319,13 +319,13 @@ namespace Optimisation_Tool.Pages
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "HAGS", chHAGS, actual.Main.HAGS);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Barre de jeu Xbox", chGameBar, actual.Main.DisableGameBar);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Enregistrement DVR", chDVR, actual.Main.DisableDVR);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Priorite GPU jeux", chGPU, actual.Main.GPUPriority);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Priorité GPU jeux", chGPU, actual.Main.GPUPriority);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Mode MSI GPU", chMSI, actual.Main.MSIMode);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Acceleration materielle Discord", chDiscord, actual.Main.DiscordHWAccel);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Accélération matérielle Discord", chDiscord, actual.Main.DiscordHWAccel);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Overlay Steam", chSteam, actual.Main.SteamOverlay);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Mode Jeu Windows", chGMode, actual.Extra.GameMode);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Optimisations jeux fenetres", chWinOpt, actual.Extra.WindowedOpt);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Popups d'accessibilite", chNoPop, actual.Extra.NoAccessPopups);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Optimisations jeux fenêtres", chWinOpt, actual.Extra.WindowedOpt);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Popups d'accessibilité", chNoPop, actual.Extra.NoAccessPopups);
 
             Helpers.TweakFeedback.ApplyDetectedState(ChkHAGS, actual.Main.HAGS, _main.Log, "HAGS");
             Helpers.TweakFeedback.ApplyDetectedState(
@@ -618,7 +618,7 @@ namespace Optimisation_Tool.Pages
             {
                 try
                 {
-                    var psi = new ProcessStartInfo("powershell",
+                    var psi = new ProcessStartInfo(Helpers.WindowsSystemTools.PowerShellPath,
                         $"-NoProfile -ExecutionPolicy Bypass -Command \"{ps}\"")
                     { UseShellExecute = false, CreateNoWindow = true,
                       RedirectStandardOutput = true, RedirectStandardError = true };
@@ -879,7 +879,7 @@ namespace Optimisation_Tool.Pages
             return null;
         }
 
-        private static void SetSteamOverlay(string path, bool disabled)
+        internal static void SetSteamOverlay(string path, bool disabled)
         {
             string content = File.ReadAllText(path);
             Match current = Regex.Match(content, SteamOverlayPattern);

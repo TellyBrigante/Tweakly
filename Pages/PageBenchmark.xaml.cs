@@ -27,7 +27,8 @@ namespace Optimisation_Tool.Pages
             // automatique avec Windows, la fenêtre est minimisée et le Loaded de la page peut ne
             // pas se déclencher tant qu'elle n'est pas affichée → l'historique restait vide.
             // try/catch (RÈGLE 3 anti-casse) : ça s'exécute dans le flux de démarrage.
-            try { LoadAndRender(); } catch { }
+            try { LoadAndRender(); }
+            catch (Exception ex) { Helpers.AppLog.ErrorOnce("bench-history", "Benchmark : historique illisible", ex); }
         }
 
         private void UserControl_Loaded(object sender, RoutedEventArgs e) => LoadAndRender();

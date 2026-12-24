@@ -54,6 +54,8 @@ namespace Optimisation_Tool.Pages
             Anim.CountUp(TxtOk,   ok,   600);
             Anim.CountUp(TxtWarn, warn, 600);
             Anim.CountUp(TxtCrit, crit, 600);
+            LblWarn.Text = warn > 1 ? "avertissements" : "avertissement";
+            LblCrit.Text = crit > 1 ? "critiques" : "critique";
 
             TxtStatus.Text = $"Analyse terminée — {items.Count} point(s) vérifié(s).";
             _main.Log($"Diagnostic : terminé — {ok} OK, {warn} avertissement(s), {crit} critique(s).");

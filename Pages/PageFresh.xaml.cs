@@ -89,6 +89,7 @@ namespace Optimisation_Tool.Pages
         private int      _step  = 1;  // 1-basé
         private string   _zipPath = "";
         private CancellationTokenSource? _cts;
+        private bool _operationRunning;
 
         private readonly ObservableCollection<FreshAppItem> _saveItems    = new();
         private readonly ObservableCollection<FreshAppItem> _restoreItems = new();
@@ -105,11 +106,13 @@ namespace Optimisation_Tool.Pages
         {
             "Sélectionne le fichier ZIP généré par Tweakly. Il contient uniquement le manifest des identifiants Winget vérifiés.",
             "Extraction du manifest depuis le ZIP en cours…",
-            "Coche les applications à réinstaller, puis clique INSTALLER. Winget retélécharge chaque paquet depuis sa source déclarée.",
+            "Paquets identifiés par leur ID Winget. Versions notées dans le pack ; installation de la dernière version disponible depuis winget.",
             "Installation en cours — chaque app est installée via Winget. Ne ferme pas Tweakly.",
         };
 
-        public PageFresh(MainWindow main)
+        public PageFresh(MainWindow main) : this(main, startScan: true) { }
+
+        internal PageFresh(MainWindow main, bool startScan)
         {
             _main = main;
             InitializeComponent();
@@ -121,7 +124,7 @@ namespace Optimisation_Tool.Pages
             _restoreItems.CollectionChanged += (_, e) => { SubscribeItems(e); UpdateInstallButton(); };
 
             // Démarrage en mode Save, étape 1
-            SetMode(PageMode.Save, 1, startScan: true);
+            SetMode(PageMode.Save, 1, startScan: startScan);
         }
 
         private void SubscribeItems(NotifyCollectionChangedEventArgs e)
@@ -141,6 +144,7 @@ namespace Optimisation_Tool.Pages
 
         private void SetMode(PageMode mode, int step, bool startScan = false)
         {
+            if (_operationRunning && mode != _mode) return;
             _mode = mode;
             _step = step;
 
@@ -283,13 +287,13 @@ namespace Optimisation_Tool.Pages
 
         private void BtnModeSave_Click(object sender, RoutedEventArgs e)
         {
-            if (_mode == PageMode.Save) return;
+            if (_operationRunning || _mode == PageMode.Save) return;
             SetMode(PageMode.Save, 1, startScan: _saveItems.Count == 0);
         }
 
         private void BtnModeRestore_Click(object sender, RoutedEventArgs e)
         {
-            if (_mode == PageMode.Restore) return;
+            if (_operationRunning || _mode == PageMode.Restore) return;
             SetMode(PageMode.Restore, 1);
         }
 
@@ -299,52 +303,62 @@ namespace Optimisation_Tool.Pages
 
         private async Task StartScanAsync()
         {
-            _saveItems.Clear();
-            BtnSaveSelectAll.IsEnabled = BtnSaveDeselectAll.IsEnabled = false;
-            BtnDownload.IsEnabled = false;
-
-            // ── Phase 1 : Registre Windows (toujours dispo) ──────────────────
-            TxtHint.Text = "Lecture du registre…";
-            var regApps = await Task.Run(LoadFromRegistry);
-
-            if (regApps.Count == 0)
+            if (!TryBeginOperation()) return;
+            try
             {
-                TxtHint.Text = "Aucune application trouvée dans le registre.";
-                return;
-            }
+                _saveItems.Clear();
+                BtnSaveSelectAll.IsEnabled = BtnSaveDeselectAll.IsEnabled = false;
+                BtnDownload.IsEnabled = false;
 
-            // ── Phase 2 : IDs Winget (optionnel) ─────────────────────────────
-            TxtHint.Text = $"{regApps.Count} app(s) trouvée(s) — récupération des IDs Winget…";
-            var (idMap, wingetAvailable) = await Task.Run(BuildWingetIdMap);
+                // ── Phase 1 : Registre Windows (toujours dispo) ──────────────────
+                TxtHint.Text = "Lecture du registre…";
+                var regApps = await Task.Run(LoadFromRegistry);
 
-            int withId = 0;
-            foreach (var reg in regApps)
-            {
-                var hasId = idMap.TryGetValue(reg.Name, out var entry);
-                var item = new FreshAppItem
+                if (regApps.Count == 0)
                 {
-                    Name       = reg.Name,
-                    Publisher  = reg.Publisher,
-                    WingetId   = hasId ? entry.id  : "",
-                    WingetSource = WingetCli.CommunitySource,
-                    Version    = hasId && entry.ver.Length > 0 ? entry.ver : reg.Version,
-                    IsSelected = false,
-                    Status     = hasId ? "—" : "— Sans Winget ID",
-                };
-                _saveItems.Add(item);
-                if (hasId) withId++;
+                    TxtHint.Text = "Aucune application trouvée dans le registre.";
+                    return;
+                }
+
+                // ── Phase 2 : IDs Winget (optionnel) ─────────────────────────────
+                TxtHint.Text = $"{regApps.Count} app(s) trouvée(s) — récupération des IDs Winget…";
+                var (idMap, wingetAvailable) = await Task.Run(BuildWingetIdMap);
+
+                int withId = 0;
+                foreach (var reg in regApps)
+                {
+                    var hasId = idMap.TryGetValue(reg.Name, out var entry);
+                    var item = new FreshAppItem
+                    {
+                        Name       = reg.Name,
+                        Publisher  = reg.Publisher,
+                        WingetId   = hasId ? entry.id  : "",
+                        WingetSource = WingetCli.CommunitySource,
+                        // Winget écrit « Unknown » quand il ne connaît pas la version.
+                        Version    = hasId && entry.ver.Length > 0 && entry.ver != "Unknown" ? entry.ver : reg.Version,
+                        IsSelected = false,
+                        Status     = hasId ? "—" : "— Sans Winget ID",
+                    };
+                    _saveItems.Add(item);
+                    if (hasId) withId++;
+                }
+
+                var wingetNote = !wingetAvailable
+                    ? " (Winget indisponible — aucun ID assigné)"
+                    : withId == 0
+                    ? " — aucune app reconnue par le catalogue Winget"
+                    : $" dont {withId} téléchargeables via Winget";
+
+                TxtHint.Text = $"{regApps.Count} application(s) chargée(s){wingetNote}. Coche celles à inclure dans le ZIP.";
+                _main.Log($"Pack Réinstallation : {regApps.Count} app(s) registre, {withId} ID(s) Winget.");
             }
-
-            var wingetNote = !wingetAvailable
-                ? " (Winget indisponible — aucun ID assigné)"
-                : withId == 0
-                ? " — aucune app reconnue par le catalogue Winget"
-                : $" dont {withId} téléchargeables via Winget";
-
-            TxtHint.Text = $"{regApps.Count} application(s) chargée(s){wingetNote}. Coche celles à inclure dans le ZIP.";
-            BtnSaveSelectAll.IsEnabled   = true;
-            BtnSaveDeselectAll.IsEnabled = true;
-            _main.Log($"Pack Réinstallation : {regApps.Count} app(s) registre, {withId} ID(s) Winget.");
+            catch (Exception ex)
+            {
+                _saveItems.Clear();
+                TxtHint.Text = "Lecture des applications impossible : " + ex.Message;
+                AppLog.Error("Pack Réinstallation : analyse des applications", ex);
+            }
+            finally { EndOperation(); }
         }
 
         // ── Registre : toutes les apps installées ────────────────────────────
@@ -576,15 +590,47 @@ namespace Optimisation_Tool.Pages
 
         private async void BtnDownload_Click(object sender, RoutedEventArgs e)
         {
+            if (_operationRunning) return;
             var selected = _saveItems.Where(i => i.IsSelected).ToList();
             if (selected.Count == 0) return;
 
+            var dlFolder = Path.Combine(Path.GetTempPath(), $"Tweakly-Fresh-{Guid.NewGuid():N}");
+            if (!TryBeginOperation()) return;
+            try
+            {
+                await CreatePackAsync(selected, dlFolder);
+            }
+            catch (Exception ex)
+            {
+                _zipPath = "";
+                GoToStep(3);
+                TxtZipTitle.Text = "Préparation du pack échouée";
+                TxtZipTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThCrit");
+                TxtZipPath.Text = ex.Message;
+                AppLog.Error("Pack Réinstallation : création du pack", ex);
+            }
+            finally
+            {
+                try
+                {
+                    _main.ClearTaskbarProgress();
+                }
+                finally
+                {
+                    try { if (Directory.Exists(dlFolder)) Directory.Delete(dlFolder, recursive: true); }
+                    catch (Exception ex) { AppLog.Error("Pack Réinstallation : nettoyage temporaire", ex); }
+                    finally { EndOperation(); }
+                }
+            }
+        }
+
+        private async Task CreatePackAsync(List<FreshAppItem> selected, string dlFolder)
+        {
             GoToStep(2);
 
-            var dlFolder = Path.Combine(Path.GetTempPath(), $"Tweakly-Fresh-{Guid.NewGuid():N}");
             Directory.CreateDirectory(dlFolder);
 
-            TxtDlTitle.Text  = "Téléchargement en cours…";
+            TxtDlTitle.Text  = "Préparation du pack en cours…";
             TxtDlStatus.Text = $"0 / {selected.Count}";
             SetBar(BarDl, 0, selected.Count);
 
@@ -629,7 +675,7 @@ namespace Optimisation_Tool.Pages
                     continue;
                 }
 
-                TxtDlApp.Text = $"Identifiant vérifié : {item.Name}";
+                TxtDlApp.Text = $"Paquet référencé : {wingetId}";
                 item.Status = "✓ Référencée";
 
                 done++;
@@ -659,27 +705,20 @@ namespace Optimisation_Tool.Pages
 
             // Créer le ZIP dans Téléchargements
             TxtDlApp.Text = "Compression du ZIP…";
-            var downloads  = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var downloads  = GetDownloadsDirectory();
             var zipName    = $"Tweakly-FreshInstall-{DateTime.Now:yyyyMMdd-HHmmss-fff}.zip";
-            _zipPath       = Path.Combine(downloads, "Downloads", zipName);
+            _zipPath       = Path.Combine(downloads, zipName);
 
             bool zipOk = false;
             try
             {
-                if (File.Exists(_zipPath)) File.Delete(_zipPath);
                 ZipFile.CreateFromDirectory(dlFolder, _zipPath, CompressionLevel.Optimal, false);
                 zipOk = true;
             }
             catch (Exception ex)
             {
                 _main.Log($"Pack Réinstallation : erreur ZIP — {ex.Message}");
-                _zipPath = dlFolder; // fallback : pointer sur le dossier temp
-            }
-
-            // Nettoyage dossier temp (si ZIP créé)
-            if (zipOk)
-            {
-                try { Directory.Delete(dlFolder, recursive: true); } catch { }
+                _zipPath = "";
             }
 
             // Étape 3 : afficher résultat
@@ -697,23 +736,41 @@ namespace Optimisation_Tool.Pages
             {
                 TxtZipTitle.Text = "✗  Erreur ZIP";
                 TxtZipTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThCrit");
-                TxtZipPath.Text        = $"Fichiers dans : {_zipPath}";
+                TxtZipPath.Text        = "Le pack n'a pas pu être créé. Consulter le journal.";
             }
             _main.ClearTaskbarProgress();
             GoToStep(3);
         }
 
+        private static string GetDownloadsDirectory()
+        {
+            Guid folder = new("374DE290-123F-4565-9164-39C4925E467B");
+            IntPtr path = IntPtr.Zero;
+            try
+            {
+                System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(
+                    SHGetKnownFolderPath(ref folder, 0, IntPtr.Zero, out path));
+                return System.Runtime.InteropServices.Marshal.PtrToStringUni(path)
+                    ?? throw new IOException("Dossier Téléchargements indisponible.");
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(path); }
+        }
+
+        [System.Runtime.InteropServices.DllImport("shell32.dll", ExactSpelling = true)]
+        private static extern int SHGetKnownFolderPath(ref Guid folder, uint flags, IntPtr token, out IntPtr path);
+
         private void BtnOpenFolder_Click(object sender, RoutedEventArgs e)
         {
             var target = _zipPath;
             if (File.Exists(target))
-                { using var _ = Process.Start("explorer.exe", $"/select,\"{target}\""); }
+                { using var _ = Process.Start(WindowsSystemTools.ExplorerPath, $"/select,\"{target}\""); }
             else if (Directory.Exists(target))
-                { using var _ = Process.Start("explorer.exe", target); }
+                { using var _ = Process.Start(WindowsSystemTools.ExplorerPath, $"\"{target}\""); }
         }
 
         private void BtnSaveAgain_Click(object sender, RoutedEventArgs e)
         {
+            if (_operationRunning) return;
             _saveItems.Clear();
             SetMode(PageMode.Save, 1, startScan: true);
         }
@@ -724,6 +781,7 @@ namespace Optimisation_Tool.Pages
 
         private void BtnPickZip_Click(object sender, RoutedEventArgs e)
         {
+            if (_operationRunning) return;
             var dlg = new OpenFileDialog
             {
                 Title  = "Sélectionner le ZIP de sauvegarde",
@@ -746,11 +804,11 @@ namespace Optimisation_Tool.Pages
 
         private async Task ReadZipAsync()
         {
-            GoToStep(2);
-            _restoreItems.Clear();
-
+            if (!TryBeginOperation()) return;
             try
             {
+                GoToStep(2);
+                _restoreItems.Clear();
                 var manifest = await Task.Run(() =>
                 {
                     using var zip = ZipFile.OpenRead(_zipPath);
@@ -767,6 +825,8 @@ namespace Optimisation_Tool.Pages
                         ?? throw new InvalidDataException("manifest.json invalide.");
                 });
 
+                if (manifest.Apps is null)
+                    throw new InvalidDataException("La liste des applications est absente du manifeste.");
                 if (manifest.Apps.Count > 1000)
                     throw new InvalidDataException("Le manifeste contient plus de 1 000 applications.");
 
@@ -774,7 +834,7 @@ namespace Optimisation_Tool.Pages
                 {
                     if (string.IsNullOrWhiteSpace(a.Name) || a.Name.Length > 256)
                         throw new InvalidDataException("Le manifeste contient un nom d'application invalide.");
-                    if (!string.IsNullOrEmpty(a.WingetId) && !WingetCli.IsValidPackageId(a.WingetId))
+                    if (!WingetCli.IsValidPackageId(a.WingetId))
                         throw new InvalidDataException($"ID Winget invalide pour {a.Name}.");
                     if (!string.Equals(a.Source, WingetCli.CommunitySource, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException($"Source Winget non prise en charge pour {a.Name}.");
@@ -784,7 +844,8 @@ namespace Optimisation_Tool.Pages
                         throw new InvalidDataException($"Version invalide pour {a.Name}.");
                     _restoreItems.Add(new FreshAppItem
                     {
-                        Name       = a.Name,
+                        // Le libellé fourni par le ZIP n'est pas une identité catalogue vérifiée.
+                        Name       = a.WingetId,
                         Publisher  = a.Publisher ?? "",
                         WingetId   = a.WingetId,
                         WingetSource = a.Source,
@@ -794,17 +855,19 @@ namespace Optimisation_Tool.Pages
                     });
                 }
 
-                _main.Log($"Pack Réinstallation : {manifest.Apps.Count} app(s) lues depuis {Path.GetFileName(_zipPath)}.");
+                _main?.Log($"Pack Réinstallation : {manifest.Apps.Count} app(s) lues depuis {Path.GetFileName(_zipPath)}.");
                 BtnRestSelectAll.IsEnabled  = true;
                 BtnRestDeselectAll.IsEnabled = true;
                 GoToStep(3);
             }
             catch (Exception ex)
             {
-                TxtHint.Text = $"Erreur : {ex.Message}";
+                _restoreItems.Clear();
                 GoToStep(1); // retour si erreur
-                _main.Log($"Pack Réinstallation : erreur lecture ZIP — {ex.Message}");
+                TxtHint.Text = $"Erreur : {ex.Message}";
+                _main?.Log($"Pack Réinstallation : erreur lecture ZIP — {ex.Message}");
             }
+            finally { EndOperation(); }
         }
 
         // ═════════════════════════════════════════════════════════════════════
@@ -813,22 +876,23 @@ namespace Optimisation_Tool.Pages
 
         private async void BtnInstall_Click(object sender, RoutedEventArgs e)
         {
+            if (_operationRunning) return;
             var toInstall = _restoreItems.Where(i => i.IsSelected).ToList();
             if (toInstall.Count == 0) return;
 
-            _cts?.Dispose();
             var operationCts = new CancellationTokenSource();
+            if (!TryBeginOperation()) { operationCts.Dispose(); return; }
             CancellationToken token = operationCts.Token;
             _cts = operationCts;
-            GoToStep(4);
-            TxtInstTitle.Text = "Installation en cours…";
-            TxtInstTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThTextTitle");
-            TxtInstStatus.Text = $"0 / {toInstall.Count}";
-            SetBar(BarInst, 0, toInstall.Count);
-            BtnCancelInst.IsEnabled = true;
 
             try
             {
+                GoToStep(4);
+                TxtInstTitle.Text = "Installation en cours…";
+                TxtInstTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThTextTitle");
+                TxtInstStatus.Text = $"0 / {toInstall.Count}";
+                SetBar(BarInst, 0, toInstall.Count);
+                BtnCancelInst.IsEnabled = true;
                 foreach (var item in toInstall)
                 {
                     item.Status = "En attente";
@@ -896,10 +960,14 @@ namespace Optimisation_Tool.Pages
             {
                 TxtInstApp.Text = "";
                 BtnCancelInst.IsEnabled = false;
-                _main.ClearTaskbarProgress();
-                if (ReferenceEquals(_cts, operationCts))
-                    _cts = null;
-                operationCts.Dispose();
+                try { _main.ClearTaskbarProgress(); }
+                finally
+                {
+                    if (ReferenceEquals(_cts, operationCts))
+                        _cts = null;
+                    operationCts.Dispose();
+                    EndOperation();
+                }
             }
         }
 
@@ -923,7 +991,7 @@ namespace Optimisation_Tool.Pages
             var log = new StringBuilder();
 
             // codes winget « déjà installé / rien à faire »
-            static bool IsAlready(int ec) => ec == -1978335109 || ec == -1978335146 || ec == -1978335189;
+            static bool IsAlready(int ec) => WingetCli.IsAlreadyInstalled(ec);
 
             // ── 1. winget install DÉ-ÉLEVÉ — gère le user-scope ──────────────
             //    winget connaît les bons switches silencieux par paquet et installe
@@ -979,8 +1047,8 @@ namespace Optimisation_Tool.Pages
                         });
                         if (p == null) continue;
 
-                        var outTask = Task.Run(() => p.StandardOutput.ReadToEnd());
-                        var errTask = Task.Run(() => p.StandardError.ReadToEnd());
+                        var outTask = p.StandardOutput.ReadToEndAsync();
+                        var errTask = p.StandardError.ReadToEndAsync();
                         var elapsed = Stopwatch.StartNew();
                         bool timedOut = false;
 
@@ -990,8 +1058,7 @@ namespace Optimisation_Tool.Pages
                             {
                                 try { p.Kill(entireProcessTree: true); }
                                 catch (Exception ex) { log.Append($"arrêt impossible={ex.Message}; "); }
-                                _ = outTask.GetAwaiter().GetResult();
-                                _ = errTask.GetAwaiter().GetResult();
+                                WaitForInstallerOutput(outTask, errTask, ct);
                                 return (InstallResult.Cancelled, log + "annulé");
                             }
                             if (elapsed.ElapsedMilliseconds < 300_000) continue;
@@ -1002,6 +1069,7 @@ namespace Optimisation_Tool.Pages
                             break;
                         }
 
+                        WaitForInstallerOutput(outTask, errTask, ct);
                         var stdout = outTask.GetAwaiter().GetResult();
                         var stderr = errTask.GetAwaiter().GetResult();
                         if (timedOut)
@@ -1016,9 +1084,14 @@ namespace Optimisation_Tool.Pages
 
                         if (ec == 0)       return (InstallResult.Ok,      log.ToString());
                         if (IsAlready(ec)) return (InstallResult.Already, log.ToString());
-                        if (stdout.Contains("already installed", StringComparison.OrdinalIgnoreCase) ||
-                            stdout.Contains("déjà install",       StringComparison.OrdinalIgnoreCase))
-                            return (InstallResult.Already, log.ToString());
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        return (InstallResult.Cancelled, log + "annulé");
+                    }
+                    catch (TimeoutException)
+                    {
+                        return (InstallResult.Failed, log + "winget-admin : lecture des sorties bloquée après 5 s; aucune autre tentative; ");
                     }
                     catch (Exception ex) { log.Append($"winget-admin err={ex.Message}; "); }
                 }
@@ -1026,6 +1099,22 @@ namespace Optimisation_Tool.Pages
 
             log.Append("installation locale refusée : source non authentifiée; ");
             return (InstallResult.Failed, log.ToString());
+        }
+
+        private static void WaitForInstallerOutput(
+            Task<string> stdout, Task<string> stderr, CancellationToken ct, int timeoutMs = 5_000)
+        {
+            Task reads = Task.WhenAll(stdout, stderr);
+            try
+            {
+                reads.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs), ct).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _ = reads.ContinueWith(
+                    static completed => _ = completed.Exception,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+            }
         }
 
 #if false
@@ -1046,7 +1135,7 @@ namespace Optimisation_Tool.Pages
                 if (ext == ".msi")
                 {
                     ProcessCommandResult install = ProcessCommand.Run(
-                        "msiexec", $"/i \"{file}\" /qn /norestart", 180_000);
+                        WindowsSystemTools.PathFor("msiexec.exe"), $"/i \"{file}\" /qn /norestart", 180_000);
                     if (ct.IsCancellationRequested) return (InstallResult.Cancelled, "annulé");
                     return (install.Success ? InstallResult.Ok : InstallResult.Failed,
                             $"msiexec {name} : {(install.Success ? "terminé" : install.FailureDescription)}");
@@ -1057,7 +1146,7 @@ namespace Optimisation_Tool.Pages
                 {
                     string escapedPath = file.Replace("'", "''", StringComparison.Ordinal);
                     ProcessCommandResult install = ProcessCommand.Run(
-                        "powershell",
+                        WindowsSystemTools.PowerShellPath,
                         $"-NoProfile -NonInteractive -Command \"Add-AppxPackage -Path '{escapedPath}'\"",
                         180_000);
                     if (ct.IsCancellationRequested) return (InstallResult.Cancelled, "annulé");
@@ -1158,15 +1247,42 @@ namespace Optimisation_Tool.Pages
         private void UpdateSaveButton()
         {
             var n = _saveItems.Count(i => i.IsSelected);
-            BtnDownload.IsEnabled = n > 0;
+            BtnDownload.IsEnabled = n > 0 && !_operationRunning;
             BtnDownload.Content   = $"CRÉER LE PACK WINGET ({n})";
         }
 
         private void UpdateInstallButton()
         {
             var n = _restoreItems.Count(i => i.IsSelected);
-            BtnInstall.IsEnabled = n > 0;
+            BtnInstall.IsEnabled = n > 0 && !_operationRunning;
             BtnInstall.Content   = $"INSTALLER ({n})";
+        }
+
+        internal bool TryBeginOperation()
+        {
+            if (_operationRunning) return false;
+            _operationRunning = true;
+            BtnModeSave.IsEnabled = BtnModeRestore.IsEnabled = false;
+            BtnSaveAgain.IsEnabled = BtnPickZip.IsEnabled = BtnNextR1.IsEnabled = false;
+            BtnSaveSelectAll.IsEnabled = BtnSaveDeselectAll.IsEnabled = false;
+            BtnRestSelectAll.IsEnabled = BtnRestDeselectAll.IsEnabled = false;
+            DgSaveApps.IsEnabled = DgRestApps.IsEnabled = false;
+            UpdateSaveButton();
+            UpdateInstallButton();
+            return true;
+        }
+
+        internal void EndOperation()
+        {
+            _operationRunning = false;
+            BtnModeSave.IsEnabled = BtnModeRestore.IsEnabled = true;
+            BtnSaveAgain.IsEnabled = BtnPickZip.IsEnabled = true;
+            BtnNextR1.IsEnabled = !string.IsNullOrWhiteSpace(_zipPath);
+            BtnSaveSelectAll.IsEnabled = BtnSaveDeselectAll.IsEnabled = _saveItems.Count > 0;
+            BtnRestSelectAll.IsEnabled = BtnRestDeselectAll.IsEnabled = _restoreItems.Count > 0;
+            DgSaveApps.IsEnabled = DgRestApps.IsEnabled = true;
+            UpdateSaveButton();
+            UpdateInstallButton();
         }
 
         private void SetBar(Grid bar, int done, int total)

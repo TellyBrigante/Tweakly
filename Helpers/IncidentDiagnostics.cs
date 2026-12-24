@@ -75,6 +75,19 @@ namespace Optimisation_Tool.Helpers
             "ExceptionCode", "ErrorSource", "ErrorSourceType", "param1",
         };
 
+        /// <summary>Nom lisible d'un champ technique des journaux.</summary>
+        private static string EvidenceLabel(string key) => key switch
+        {
+            "BugcheckCode" or "BugCheckCode" => "Code de l'écran bleu",
+            "DeviceName" or "DeviceObject" => "Périphérique",
+            "DriveName" or "VolumeName" => "Volume",
+            "FaultingApplicationName" => "Application",
+            "FaultingModuleName" => "Module en cause",
+            "ExceptionCode" => "Code d'erreur",
+            "param1" => "Élément cité",
+            _ => "Source matérielle",
+        };
+
         public static void Enrich(Incident incident, IReadOnlyList<RawEvent> events)
         {
             incident.Evidence = BuildEvidence(events);
@@ -375,7 +388,10 @@ namespace Optimisation_Tool.Helpers
                 foreach (string key in EvidenceKeys)
                 {
                     if (!ev.Data.TryGetValue(key, out string? value) || string.IsNullOrWhiteSpace(value)) continue;
-                    string line = $"{key} : {Shorten(value, 140)}";
+                    bool number = uint.TryParse(value, out uint code);
+                    if (number && (code == 0 || key == "param1")) continue;   // simple délai ou champ vide
+                    string shown = number && key.StartsWith("Bug", StringComparison.Ordinal) ? $"0x{code:X}" : Shorten(value, 140);
+                    string line = $"{EvidenceLabel(key)} : {shown}";
                     if (!evidence.Contains(line, StringComparer.OrdinalIgnoreCase)) evidence.Add(line);
                     if (evidence.Count >= 7) return evidence;
                 }

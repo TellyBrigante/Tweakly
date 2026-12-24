@@ -71,7 +71,7 @@ namespace Optimisation_Tool
         {
             try
             {
-                using var _ = System.Diagnostics.Process.Start("explorer.exe",
+                using var _ = System.Diagnostics.Process.Start(Helpers.WindowsSystemTools.ExplorerPath,
                     $"/select,\"{Helpers.AppLog.LogFile}\"");
             }
             catch { }

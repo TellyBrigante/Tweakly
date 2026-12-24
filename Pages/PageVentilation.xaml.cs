@@ -230,7 +230,7 @@ public partial class PageVentilation : UserControl
             TxtMotherboard.Text = inventory.MotherboardName;
             TxtController.Text = inventory.ControllerName;
             TxtChannelCount.Text = inventory.Channels.Count.ToString();
-            TxtInventoryStatus.Text = inventory.Message;
+            TxtInventoryStatus.Text = inventory.Channels.Count == 0 ? "Aucun ventilateur réglable par Tweakly sur ce PC." : inventory.Message;
             NoFanCard.Visibility = inventory.Channels.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             TxtNoFan.Text = inventory.Message;
             inventoryLoaded = true;
@@ -240,17 +240,17 @@ public partial class PageVentilation : UserControl
         }
         catch (TimeoutException)
         {
-            TxtInventoryStatus.Text = "La lecture materielle prend trop de temps.";
-            SetActionStatus("Tweakly reste utilisable. Attends la fin de la lecture avant de reessayer.", true);
+            TxtInventoryStatus.Text = "La lecture matérielle prend trop de temps.";
+            SetActionStatus("Tweakly reste utilisable. Attends la fin de la lecture avant de réessayer.", true);
             NoFanCard.Visibility = Visibility.Visible;
-            TxtNoFan.Text = "Le controleur de ventilation ne repond pas dans le delai de 15 s.";
-            Helpers.AppLog.Write("Ventilation : inventaire toujours en cours apres 15 s.");
+            TxtNoFan.Text = "Le contrôleur de ventilation ne répond pas dans le délai de 15 s.";
+            Helpers.AppLog.Write("Ventilation : inventaire toujours en cours après 15 s.");
         }
         catch (Exception ex)
         {
             _inventoryTask = null;
-            TxtInventoryStatus.Text = "Lecture materielle impossible.";
-            SetActionStatus("Aucun reglage n'a ete modifie.", true);
+            TxtInventoryStatus.Text = "Lecture matérielle impossible.";
+            SetActionStatus("Aucun réglage n'a été modifié.", true);
             NoFanCard.Visibility = Visibility.Visible;
             TxtNoFan.Text = ex.GetBaseException().Message;
             Helpers.AppLog.Error("Ventilation : chargement de la page", ex);
@@ -274,16 +274,16 @@ public partial class PageVentilation : UserControl
                     _currentDocument = profileToRestart;
                     TxtCurveStatus.Text = inventoryLoaded
                         ? "Auto Tweakly actif."
-                        : "Lecture materielle interrompue. Les courbes precedentes restent actives.";
+                        : "Lecture matérielle interrompue. Les courbes précédentes restent actives.";
                     UpdateControlModeVisuals();
                 }
                 catch (Exception ex)
                 {
                     _currentDocument = profileToRestart with { AutomaticControlEnabled = false };
                     if (!FanProfileStore.Save(_currentDocument, out string persistenceError))
-                        AppLog.Write("Ventilation : etat inactif non enregistre : " + persistenceError);
+                        AppLog.Write("Ventilation : état inactif non enregistré : " + persistenceError);
                     TxtCurveStatus.Text = "Mode Auto Tweakly non relance : " + ex.GetBaseException().Message;
-                    AppLog.Error("Ventilation : reprise du controle apres inventaire", ex);
+                    AppLog.Error("Ventilation : reprise du contrôle après inventaire", ex);
                     await StartTelemetryAsync();
                 }
             }
@@ -430,7 +430,7 @@ public partial class PageVentilation : UserControl
     private FanProfileDocument BuildDocumentFromCurves(bool? automaticControlEnabled = null)
     {
         FanProfileDocument document = _currentDocument
-            ?? throw new InvalidOperationException("Le profil de ventilation n'est pas charge.");
+            ?? throw new InvalidOperationException("Le profil de ventilation n'est pas chargé.");
         var byId = _curveItems.ToDictionary(static item => item.ChannelId, StringComparer.Ordinal);
         return document with
         {
@@ -475,11 +475,11 @@ public partial class PageVentilation : UserControl
                 if (!FanProfileStore.Save(_currentDocument, out string inactiveSaveError))
                 {
                     throw new IOException(
-                        "Le controle automatique s'est arrete et son etat inactif n'a pas pu etre enregistre : " +
+                        "Le contrôle automatique s'est arrêté et son état inactif n'a pas pu être enregistré : " +
                         inactiveSaveError);
                 }
                 throw new InvalidOperationException(
-                    "Le controle automatique s'est arrete avant l'application des courbes.");
+                    "Le contrôle automatique s'est arrêté avant l'application des courbes.");
             }
             _currentDocument = requestedDocument;
             TxtCurveStatus.Text = FanRuntimeController.IsRunning
@@ -519,10 +519,10 @@ public partial class PageVentilation : UserControl
             {
                 _currentDocument = requestedDocument with { AutomaticControlEnabled = false };
                 if (!FanProfileStore.Save(_currentDocument, out string persistenceError))
-                    AppLog.Write("Ventilation : etat inactif non enregistre : " + persistenceError);
+                    AppLog.Write("Ventilation : état inactif non enregistré : " + persistenceError);
             }
             TxtCurveStatus.Text = "Commande impossible : " + ex.GetBaseException().Message;
-            AppLog.Error("Ventilation : activation du controle automatique", ex);
+            AppLog.Error("Ventilation : activation du contrôle automatique", ex);
             if (!FanRuntimeController.IsRunning)
                 await StartTelemetryAsync();
         }
@@ -550,7 +550,7 @@ public partial class PageVentilation : UserControl
         catch (Exception ex)
         {
             TxtCurveStatus.Text = "Retour au BIOS impossible : " + ex.GetBaseException().Message;
-            AppLog.Error("Ventilation : retour au controle BIOS", ex);
+            AppLog.Error("Ventilation : retour au contrôle BIOS", ex);
         }
         finally
         {
@@ -578,11 +578,11 @@ public partial class PageVentilation : UserControl
                 if (!FanProfileStore.Save(_currentDocument, out string inactiveSaveError))
                 {
                     throw new IOException(
-                        "Le controle automatique s'est arrete et son etat inactif n'a pas pu etre enregistre : " +
+                        "Le contrôle automatique s'est arrêté et son état inactif n'a pas pu être enregistré : " +
                         inactiveSaveError);
                 }
                 throw new InvalidOperationException(
-                    "Le controle automatique s'est arrete avant l'application du profil.");
+                    "Le contrôle automatique s'est arrêté avant l'application du profil.");
             }
             _currentDocument = requestedDocument;
             TxtCurveStatus.Text = FanRuntimeController.IsRunning
@@ -700,7 +700,7 @@ public partial class PageVentilation : UserControl
         }
 
         UpdateResponseSettingsText();
-        TxtCurveStatus.Text = "Reactivite modifiee. Enregistre le profil pour appliquer ce reglage.";
+        TxtCurveStatus.Text = "Réactivité modifiée. Enregistre le profil pour appliquer ce réglage.";
     }
 
     private void UpdateResponseSettingsText()
@@ -754,7 +754,7 @@ public partial class PageVentilation : UserControl
                 _currentDocument = _currentDocument with { AutomaticControlEnabled = false };
                 if (!FanProfileStore.Save(_currentDocument, out string persistenceError))
                 {
-                    reason += " Etat inactif non enregistre : " + persistenceError;
+                    reason += " État inactif non enregistré : " + persistenceError;
                     AppLog.Write("Ventilation : " + reason);
                 }
             }
@@ -888,7 +888,7 @@ public partial class PageVentilation : UserControl
             _calibrationCancellation.Cancel();
             BtnCalibrate.IsEnabled = false;
             CalibrationCard.Visibility = Visibility.Collapsed;
-            SetActionStatus("Annulation en cours. Le BIOS reprend le controle.", false);
+            SetActionStatus("Annulation en cours. Le BIOS reprend le contrôle.", false);
             return;
         }
 
@@ -980,7 +980,7 @@ public partial class PageVentilation : UserControl
                 PbCalibration.Value = overall;
                 TxtCalibrationPercent.Text = overall + " %";
                 TxtCalibrationStage.Text = item.Stage;
-                string temperature = item.TemperatureC.HasValue ? $"Temperature CPU {item.TemperatureC:0.0} \u00b0C" : "Preparation";
+                string temperature = item.TemperatureC.HasValue ? $"Température CPU {item.TemperatureC:0.0} \u00b0C" : "Préparation";
                 string duty = item.DutyPercent.HasValue ? $" | Ventilation {item.DutyPercent:0} %" : "";
                 TxtCalibrationDetails.Text = temperature + duty;
             });
@@ -997,7 +997,7 @@ public partial class PageVentilation : UserControl
                 Channels = document.Channels.Select(channel => BuildCurveChannel(channel, thermal)).ToArray()
             };
             if (!FanProfileStore.Save(document, out saveError))
-                throw new IOException("Courbes calculees mais non enregistrees : " + saveError);
+                throw new IOException("Courbes calculées mais non enregistrées : " + saveError);
             calibrationCompleted = true;
             completedProfile = document;
             controlWasRunning = false;
@@ -1009,7 +1009,7 @@ public partial class PageVentilation : UserControl
             TxtCalibrationStage.Text = "Courbes de ventilation pr\u00eates";
             TxtCalibrationDetails.Text = "Plages stables, seuils de red\u00e9marrage et comportement thermique enregistr\u00e9s.";
             SetActionStatus("Analyse termin\u00e9e. Les courbes automatiques sont visibles et modifiables ci-dessous.", false);
-            _main.Log("Ventilation : calibration et courbes thermiques terminees.");
+            _main.Log("Ventilation : calibration et courbes thermiques terminées.");
             Helpers.UiSound.Success();
 
             try
@@ -1028,31 +1028,31 @@ public partial class PageVentilation : UserControl
                 _currentDocument = completedProfile;
                 string persistenceDetail = FanProfileStore.Save(completedProfile, out string persistenceError)
                     ? string.Empty
-                    : " Etat inactif non enregistre : " + persistenceError;
-                TxtCurveStatus.Text = "Courbes enregistrees, mais controle non demarre : " +
+                    : " État inactif non enregistré : " + persistenceError;
+                TxtCurveStatus.Text = "Courbes enregistrées, mais contrôle non démarré : " +
                                       ex.GetBaseException().Message + persistenceDetail;
-                AppLog.Error("Ventilation : activation apres calibration", ex);
+                AppLog.Error("Ventilation : activation après calibration", ex);
             }
         }
         catch (OperationCanceledException) when (_activeWatchdog?.FailureToken.IsCancellationRequested == true)
         {
             TxtCalibrationStage.Text = "Calibration interrompue";
-            TxtCalibrationDetails.Text = "Le watchdog de securite ne repond plus.";
-            SetActionStatus("Calibration arretee : watchdog de securite indisponible.", true);
-            AppLog.Write("Ventilation : calibration arretee, watchdog indisponible.");
+            TxtCalibrationDetails.Text = "Le watchdog de sécurité ne répond plus.";
+            SetActionStatus("Calibration arrêtée : watchdog de sécurité indisponible.", true);
+            AppLog.Write("Ventilation : calibration arrêtée, watchdog indisponible.");
             Helpers.UiSound.Warn();
         }
         catch (OperationCanceledException)
         {
-            TxtCalibrationStage.Text = "Calibration annulee";
-            TxtCalibrationDetails.Text = "Le controle du BIOS a ete restaure.";
-            SetActionStatus("Calibration annulee sans conserver de canal incomplet.", false);
-            _main.Log("Ventilation : calibration annulee, controle BIOS restaure.");
+            TxtCalibrationStage.Text = "Calibration annulée";
+            TxtCalibrationDetails.Text = "Le contrôle du BIOS a été restauré.";
+            SetActionStatus("Calibration annulée sans conserver de canal incomplet.", false);
+            _main.Log("Ventilation : calibration annulée, contrôle BIOS restauré.");
         }
         catch (Exception ex)
         {
             TxtCalibrationStage.Text = "Calibration interrompue";
-            TxtCalibrationDetails.Text = "Le controle du BIOS a ete restaure. " + ex.GetBaseException().Message;
+            TxtCalibrationDetails.Text = "Le contrôle du BIOS a été restauré. " + ex.GetBaseException().Message;
             SetActionStatus("Calibration interrompue : " + ex.GetBaseException().Message, true);
             _main.Log("Ventilation : calibration interrompue - " + ex.GetBaseException().Message);
             Helpers.AppLog.Error("Ventilation : calibration", ex);
@@ -1095,7 +1095,7 @@ public partial class PageVentilation : UserControl
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Error("Ventilation : restauration du controle precedent", ex);
+                    AppLog.Error("Ventilation : restauration du contrôle précédent", ex);
                 }
             }
             if (restoration.Success && !FanRuntimeController.IsRunning)
@@ -1209,11 +1209,11 @@ public partial class PageVentilation : UserControl
         BtnCalibrate.IsEnabled = BtnRefresh.IsEnabled && allIdentified && hasCalibratableFan;
         BtnCalibrate.Content = _curveItems.Count > 0 ? "RECALIBRER LES VENTILATEURS" : "CALIBRER LES VENTILATEURS";
         if (!hasChannels)
-            SetActionStatus("Aucun canal utilisable n'est propose.", true);
+            SetActionStatus("Aucun canal utilisable n'est proposé.", true);
         else if (!allIdentified)
-            SetActionStatus("Carte mere non referencee : calibration bloquee pour eviter une mauvaise commande.", true);
+            SetActionStatus("Carte mère non référencée : calibration bloquée pour éviter une mauvaise commande.", true);
         else if (!hasCalibratableFan)
-            SetActionStatus("Tous les canaux sont identifies comme pompes : aucune calibration proposee.", true);
+            SetActionStatus("Tous les canaux sont identifiés comme pompes : aucune calibration proposée.", true);
         else
             SetActionStatus("Canaux identifies automatiquement. La calibration peut commencer.", false);
     }

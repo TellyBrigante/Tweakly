@@ -60,7 +60,7 @@ namespace Optimisation_Tool.Helpers
 
                     // Lignes 2-4 du bloc CPU :
                     //   ligne 2 : cœurs/threads + L3 + L2
-                    //   ligne 3 : fréq. max (extraite en big number côté UI)
+                    //   ligne 3 : fréq. de base, seule valeur donnée par MaxClockSpeed (extraite en big number côté UI)
                     //   ligne 4 : architecture + socket
                     //   ligne 5 : hyper-threading (si dispo)
                     var archLine = "";
@@ -73,7 +73,7 @@ namespace Optimisation_Tool.Helpers
                     }
                     var htLine = ht.Length > 0 ? "\n" + ht : "";
 
-                    d["cpu"] = $"{name}\n{cores}C / {threads}T{cache3}{cache2}\nFréq. max : {freq}{archLine}{htLine}";
+                    d["cpu"] = $"{name}\n{cores}C / {threads}T{cache3}{cache2}\nFréq. de base : {freq}{archLine}{htLine}";
                     o.Dispose();
                     break;
                 }

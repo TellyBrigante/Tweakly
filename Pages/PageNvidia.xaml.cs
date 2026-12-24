@@ -140,7 +140,7 @@ namespace Optimisation_Tool.Pages
 
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
 
                 var nameTb = new TextBlock
                 {
@@ -284,7 +284,7 @@ namespace Optimisation_Tool.Pages
 
             try
             {
-                var doc = XDocument.Load(path);
+                var doc = Helpers.NipProfile.Open(path);
 
                 // Premier <Profile> (insensible au namespace via LocalName)
                 var profile = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "Profile");
@@ -325,15 +325,19 @@ namespace Optimisation_Tool.Pages
 
                 settings = settings.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
-                TxtRecapTitle.Text = profName;
-                var exeInfo = exes.Count > 0 ? $"  ·  {exes.Count} exécutable(s)" : "";
+                bool global = profName.Equals(Helpers.NipProfile.GlobalName, StringComparison.OrdinalIgnoreCase);
+                TxtRecapTitle.Text = global ? "Profil global" : profName;
+                var exeInfo = global ? "  ·  remplace tes réglages globaux, pour tous les jeux sans réglage dédié"
+                    : exes.Count > 0 ? $"  ·  {exes.Count} exécutable(s)" : "";
                 TxtRecapSub.Text = $"{settings.Count} réglage(s){exeInfo}";
                 RecapList.ItemsSource = settings;
                 RecapCard.Visibility = Visibility.Visible;
             }
-            catch
+            catch (Exception ex)
             {
                 RecapCard.Visibility = Visibility.Collapsed;
+                TxtNvStatus.Text = "Ce profil est illisible.";
+                Helpers.AppLog.ErrorOnce("nip-recap:" + selected, $"Nvidia : contenu de {selected}", ex);
             }
         }
 
@@ -363,29 +367,17 @@ namespace Optimisation_Tool.Pages
             }
 
             BtnAppliquer.IsEnabled = false;
+            TxtNvStatus.Text = "Application du profil…";
             _main.Log($"Nvidia : application du profil '{selected}'…");
 
-            var ok = await Task.Run(() =>
-            {
-                try
-                {
-                    using IDisposable inspectorLease = Helpers.BundledFileTrust.OpenVerifiedLease(inspectorPath);
-                    using var p = Process.Start(new ProcessStartInfo(
-                        inspectorPath, $"-importProfile \"{profilePath}\"")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow  = true
-                    });
-                    p?.WaitForExit(30_000);
-                    return true;
-                }
-                catch { return false; }
-            });
+            (bool success, string message) = await Task.Run(() => Helpers.NvidiaProfileImport.Apply(profilePath));
+            _main.Log($"Nvidia : {selected}. {message}");
 
-            _main.Log(ok
-                ? $"Nvidia : profil '{selected}' appliqué avec succès."
-                : "Nvidia : erreur lors de l'application du profil.");
-
+            // Relit la liste (une sauvegarde a pu s'y ajouter) et l'onglet global, puis affiche le résultat.
+            RefreshProfiles();
+            ComboProfils.SelectedItem = selected;
+            if (success) await LoadGlobalEditorAsync();
+            TxtNvStatus.Text = message;
             BtnAppliquer.IsEnabled = true;
         }
     }

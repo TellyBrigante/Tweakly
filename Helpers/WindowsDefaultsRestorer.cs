@@ -50,7 +50,7 @@ public static class WindowsDefaultsRestorer
                 RestoreStepState.Skipped => "ignore",
                 _ => "erreur"
             };
-            log?.Invoke($"Defauts Windows : {prefix} - {step.Group} / {step.Name} - {step.Detail}");
+            log?.Invoke($"Défauts Windows : {prefix} - {step.Group} / {step.Name} - {step.Detail}");
         }
 
         return report;
@@ -70,7 +70,7 @@ public static class WindowsDefaultsRestorer
             VerifiedRegistry.DeleteValue(Registry.LocalMachine,
                 @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
                 "PowerThrottlingOff");
-            return "Override supprime, Windows gere le bridage normalement.";
+            return "Override supprimé, Windows gère le bridage normalement.";
         });
 
         Step(report, "CPU", "SystemResponsiveness", () =>
@@ -90,7 +90,7 @@ public static class WindowsDefaultsRestorer
                 @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity",
                 "Enabled");
             report.NeedsRestart = true;
-            return "Override supprime, Windows reprend son comportement par defaut.";
+            return "Override supprimé, Windows reprend son comportement par défaut.";
         });
     }
 
@@ -102,7 +102,7 @@ public static class WindowsDefaultsRestorer
                 @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
                 "HwSchMode");
             report.NeedsRestart = true;
-            return "Override supprime, Windows reprend son comportement par defaut.";
+            return "Override supprimé, Windows reprend son comportement par défaut.";
         });
 
         Step(report, "Windows", "Barre de jeu Xbox", () =>
@@ -115,7 +115,7 @@ public static class WindowsDefaultsRestorer
                 Registry.CurrentUser,
                 @"System\GameConfigStore",
                 "GameDVR_Enabled", 1);
-            return "Activee.";
+            return "Activée.";
         });
 
         Step(report, "Windows", "Enregistrement DVR", () =>
@@ -124,10 +124,10 @@ public static class WindowsDefaultsRestorer
                 Registry.CurrentUser,
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR",
                 "HistoricalCaptureEnabled", 1);
-            return "Active.";
+            return "Activé.";
         });
 
-        Step(report, "Windows", "Priorite GPU jeux", () =>
+        Step(report, "Windows", "Priorité GPU jeux", () =>
         {
             const string path =
                 @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games";
@@ -141,9 +141,9 @@ public static class WindowsDefaultsRestorer
         Step(report, "Windows", "Mode MSI GPU", () =>
         {
             if (!GpuMsiMode.TryGetRegistryPath(out _))
-                return Skip("Aucun GPU PCI compatible avec le mode MSI n'a ete trouve.");
+                return Skip("Aucun GPU PCI compatible avec le mode MSI n'a été trouvé.");
 
-            return Skip("Valeur definie par le pilote GPU; reglage laisse intact.");
+            return Skip("Valeur définie par le pilote GPU; réglage laissé intact.");
         });
 
         Step(report, "Windows", "Mode Jeu", () =>
@@ -151,17 +151,17 @@ public static class WindowsDefaultsRestorer
             VerifiedRegistry.DeleteValue(Registry.CurrentUser,
                 @"Software\Microsoft\GameBar",
                 "AutoGameModeEnabled");
-            return "Override supprime, comportement Windows par defaut.";
+            return "Override supprimé, comportement Windows par défaut.";
         });
 
-        Step(report, "Windows", "Jeux fenetres", () =>
+        Step(report, "Windows", "Jeux fenêtres", () =>
         {
             const string subKey = @"Software\Microsoft\DirectX\UserGpuPreferences";
             using var key = Registry.CurrentUser.OpenSubKey(subKey, writable: true);
-            if (key == null) return "Aucun override DirectX present.";
+            if (key == null) return "Aucun override DirectX présent.";
 
             var raw = key.GetValue("DirectXUserGlobalSettings") as string;
-            if (string.IsNullOrWhiteSpace(raw)) return "Aucun override DirectX present.";
+            if (string.IsNullOrWhiteSpace(raw)) return "Aucun override DirectX présent.";
 
             var updated = RegistryValueLogic.SetSemicolonValue(
                 raw, "SwapEffectUpgradeEnable", null);
@@ -172,50 +172,50 @@ public static class WindowsDefaultsRestorer
                 VerifiedRegistry.SetString(
                     Registry.CurrentUser, subKey, "DirectXUserGlobalSettings", updated);
 
-            return "Override SwapEffectUpgradeEnable retire.";
+            return "Override SwapEffectUpgradeEnable retiré.";
         });
 
-        Step(report, "Windows", "Popups accessibilite", () =>
+        Step(report, "Windows", "Popups accessibilité", () =>
         {
             RestoreAccessibilityHotkey("StickyKeys", 510);
             RestoreAccessibilityHotkey("ToggleKeys", 62);
             RestoreAccessibilityHotkey("Keyboard Response", 126);
-            return "Raccourcis clavier reactives.";
+            return "Raccourcis clavier réactivés.";
         });
     }
 
     private static void RestoreNetwork(RestoreDefaultsReport report)
     {
-        Step(report, "Reseau", "Nagle", () =>
+        Step(report, "Réseau", "Nagle", () =>
         {
             if (!NetworkOptimizationSettings.TrySetNagle(false, out string result))
                 throw new InvalidOperationException(result);
             return result;
         });
 
-        Step(report, "Reseau", "DNS", () =>
+        Step(report, "Réseau", "DNS", () =>
         {
             if (!NetworkOptimizationSettings.TrySetDns(false, out string result))
                 throw new InvalidOperationException(result);
             return result;
         });
 
-        Step(report, "Reseau", "Mise en veille adaptateurs", () =>
+        Step(report, "Réseau", "Mise en veille adaptateurs", () =>
         {
             if (!NetworkAdapterPower.TrySet(false, out string result))
                 throw new InvalidOperationException(result);
             return result;
         });
 
-        Step(report, "Reseau", "WPAD", () =>
+        Step(report, "Réseau", "WPAD", () =>
         {
             VerifiedRegistry.DeleteValue(Registry.LocalMachine,
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp",
                 "DisableWpad");
-            return "Override retire.";
+            return "Override retiré.";
         });
 
-        Step(report, "Reseau", "NetworkThrottlingIndex", () =>
+        Step(report, "Réseau", "NetworkThrottlingIndex", () =>
         {
             VerifiedRegistry.SetDword(
                 Registry.LocalMachine,
@@ -223,20 +223,20 @@ public static class WindowsDefaultsRestorer
                 "NetworkThrottlingIndex",
                 RegistryValueLogic.NetworkThrottlingDefault);
             report.NeedsRestart = true;
-            return $"{RegistryValueLogic.NetworkThrottlingDefault}, redemarrage conseille.";
+            return $"{RegistryValueLogic.NetworkThrottlingDefault}, redémarrage conseillé.";
         });
     }
 
     private static void RestorePrivacy(RestoreDefaultsReport report)
     {
-        Step(report, "Confidentialite", "Telemetrie Windows", () =>
+        Step(report, "Confidentialite", "Télémétrie Windows", () =>
         {
             VerifiedRegistry.DeleteValue(Registry.LocalMachine,
                 @"SOFTWARE\Policies\Microsoft\Windows\DataCollection",
                 "AllowTelemetry");
             RestoreServiceStart("DiagTrack", "auto", 2);
             RestoreServiceStart("dmwappushservice", "demand", 3);
-            return "Strategie retiree, services remis en type de demarrage standard.";
+            return "Stratégie retirée, services remis en type de démarrage standard.";
         });
 
         Step(report, "Confidentialite", "Identifiant publicitaire", () =>
@@ -245,15 +245,15 @@ public static class WindowsDefaultsRestorer
                 Registry.CurrentUser,
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
                 "Enabled", 1);
-            return "Active.";
+            return "Activé.";
         });
 
-        Step(report, "Confidentialite", "Historique d'activite", () =>
+        Step(report, "Confidentialite", "Historique d'activité", () =>
         {
             VerifiedRegistry.DeleteValue(Registry.LocalMachine,
                 @"SOFTWARE\Policies\Microsoft\Windows\System",
                 "EnableActivityFeed");
-            return "Strategie retiree.";
+            return "Stratégie retirée.";
         });
 
         Step(report, "Confidentialite", "Recherche Bing", () =>
@@ -261,7 +261,7 @@ public static class WindowsDefaultsRestorer
             VerifiedRegistry.DeleteValue(Registry.CurrentUser,
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Search",
                 "BingSearchEnabled");
-            return "Override retire.";
+            return "Override retiré.";
         });
 
         Step(report, "Confidentialite", "Personnalisation de saisie", () =>
@@ -272,7 +272,7 @@ public static class WindowsDefaultsRestorer
             VerifiedRegistry.DeleteValue(Registry.CurrentUser,
                 @"SOFTWARE\Microsoft\InputPersonalization",
                 "RestrictImplicitTextCollection");
-            return "Overrides retires.";
+            return "Overrides retirés.";
         });
 
         Step(report, "Confidentialite", "Localisation", () =>
@@ -280,7 +280,7 @@ public static class WindowsDefaultsRestorer
             VerifiedRegistry.DeleteValue(Registry.LocalMachine,
                 @"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors",
                 "DisableLocation");
-            return "Strategie retiree.";
+            return "Stratégie retirée.";
         });
 
         Step(report, "Confidentialite", "Rapports d'erreurs Windows", () =>
@@ -289,16 +289,16 @@ public static class WindowsDefaultsRestorer
                 @"SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting",
                 "Disabled");
             RestoreServiceStart("WerSvc", "demand", 3);
-            return "Strategie retiree, service remis en manuel.";
+            return "Stratégie retirée, service remis en manuel.";
         });
 
-        Step(report, "Confidentialite", "Experiences personnalisees", () =>
+        Step(report, "Confidentialite", "Expériences personnalisées", () =>
         {
             VerifiedRegistry.SetDword(
                 Registry.CurrentUser,
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Privacy",
                 "TailoredExperiencesWithDiagnosticDataEnabled", 1);
-            return "Activees.";
+            return "Activées.";
         });
 
         Step(report, "Confidentialite", "Inventaire applications", () =>
@@ -306,41 +306,39 @@ public static class WindowsDefaultsRestorer
             VerifiedRegistry.DeleteValue(Registry.LocalMachine,
                 @"SOFTWARE\Policies\Microsoft\Windows\AppCompat",
                 "DisableInventory");
-            return "Strategie retiree.";
+            return "Stratégie retirée.";
         });
     }
 
     private static void RestoreAppsTouchedByTweakly(RestoreDefaultsReport report)
     {
-        Step(report, "Applications", "Acceleration materielle Discord", () =>
+        Step(report, "Applications", "Accélération matérielle Discord", () =>
         {
             if (Process.GetProcessesByName("Discord").Length > 0)
-                return Skip("Discord est ouvert, fichier laisse intact.");
+                return Skip("Discord est ouvert, fichier laissé intact.");
 
             var path = FindDiscordSettingsPath();
             if (path == null) return Skip("settings.json introuvable.");
 
             JsonSettingsEditor.SetBooleanAtomically(path, "enableHardwareAcceleration", true);
-            return "Activee.";
+            return "Activée.";
         });
 
         Step(report, "Applications", "Overlay Steam", () =>
         {
             if (Process.GetProcessesByName("steam").Length > 0)
-                return Skip("Steam est ouvert, fichier laisse intact.");
+                return Skip("Steam est ouvert, fichier laissé intact.");
 
             var path = FindSteamLocalConfigPath();
             if (path == null) return Skip("localconfig.vdf introuvable.");
 
             var content = File.ReadAllText(path);
             if (!Regex.IsMatch(content, @"""EnableGameOverlay""\s+""\d"""))
-                return Skip("Entree EnableGameOverlay introuvable.");
+                return Skip("Entrée EnableGameOverlay introuvable.");
 
-            content = Regex.Replace(content,
-                @"""EnableGameOverlay""\s+""\d""",
-                "\"EnableGameOverlay\"\t\t\"1\"");
-            File.WriteAllText(path, content);
-            return "Active.";
+            // Écriture en deux temps puis relecture : une coupure ne peut pas laisser un fichier Steam tronqué.
+            Pages.PageWindows.SetSteamOverlay(path, disabled: false);
+            return "Activé.";
         });
     }
 
@@ -388,7 +386,7 @@ public static class WindowsDefaultsRestorer
                 "Start",
                 expected))
             throw new InvalidOperationException(
-                $"Windows n'a pas conserve le type de demarrage du service {name}.");
+                $"Windows n'a pas conservé le type de démarrage du service {name}.");
     }
 
     private static void RunCmd(string exe, string args, int timeoutMs)

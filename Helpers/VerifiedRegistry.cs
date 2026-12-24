@@ -20,7 +20,7 @@ namespace Optimisation_Tool.Helpers
 
             object? actual = Read(root, subKey, name);
             if (actual == null || Convert.ToInt32(actual) != value)
-                throw new InvalidOperationException($"Windows n'a pas conserve {name}={value}.");
+                throw new InvalidOperationException($"Windows n'a pas conservé {name}={value}.");
         }
 
         public static void SetString(RegistryKey root, string subKey, string name, string value)
@@ -34,7 +34,7 @@ namespace Optimisation_Tool.Helpers
 
             string actual = Convert.ToString(Read(root, subKey, name)) ?? "";
             if (!actual.Equals(value, StringComparison.Ordinal))
-                throw new InvalidOperationException($"Windows n'a pas conserve la valeur {name}.");
+                throw new InvalidOperationException($"Windows n'a pas conservé la valeur {name}.");
         }
 
         public static void DeleteValue(RegistryKey root, string subKey, string name)
@@ -47,7 +47,7 @@ namespace Optimisation_Tool.Helpers
             }
 
             if (Read(root, subKey, name) != null)
-                throw new InvalidOperationException($"Windows n'a pas supprime la valeur {name}.");
+                throw new InvalidOperationException($"Windows n'a pas supprimé la valeur {name}.");
         }
 
         public static bool IsDword(RegistryKey root, string subKey, string name, int expected)

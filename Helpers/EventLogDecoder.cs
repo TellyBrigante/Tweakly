@@ -112,6 +112,8 @@ namespace Optimisation_Tool.Helpers
         {
             long ms = (long)days * 24 * 60 * 60 * 1000;
             var list = new List<RawEvent>();
+            var reports = new Dictionary<string, RawEvent?>(StringComparer.OrdinalIgnoreCase);
+            DateTime cutoff = DateTime.Now.AddDays(-days);
 
             foreach (var log in new[] { "System", "Application" })
             {
@@ -123,13 +125,16 @@ namespace Optimisation_Tool.Helpers
                     string xpath = log == "Application"
                         ? $"*[System[((Level=1 or Level=2) or (Provider[@Name='Windows Error Reporting'] and EventID=1001)) and TimeCreated[timediff(@SystemTime) <= {ms}]]]"
                         : $"*[System[(Level=1 or Level=2) and TimeCreated[timediff(@SystemTime) <= {ms}]]]";
-                    var query = new EventLogQuery(log, PathType.LogName, xpath);
+                    // Du plus récent au plus ancien : si la limite est atteinte, ce sont les plus vieux qui manquent.
+                    var query = new EventLogQuery(log, PathType.LogName, xpath) { ReverseDirection = true };
                     using var reader = new EventLogReader(query);
                     EventRecord? rec; int guard = 0;
-                    while ((rec = reader.ReadEvent()) != null && guard++ < 5000)
+                    while (guard < 5000 && (rec = reader.ReadEvent()) != null)
                     {
                         using (rec)
                         {
+                            if (IsRepeatedReport(rec, rec.TimeCreated ?? DateTime.Now, cutoff, reports, out string dump)) continue;
+                            guard++;
                             string raw = "", rawFull = "";
                             try
                             {
@@ -175,6 +180,7 @@ namespace Optimisation_Tool.Helpers
                             }
                             catch { /* event sans EventData XML → on garde RawFull, parsing best-effort */ }
                             list.Add(re);
+                            if (dump.Length > 0) reports[dump] = re;
                         }
                     }
                 }
@@ -183,8 +189,7 @@ namespace Optimisation_Tool.Helpers
                     AppLog.ErrorOnce("eventlog-read:" + log, $"Erreurs Windows : lecture du journal {log} impossible", ex);
                 }
             }
-            DateTime cutoff = DateTime.Now.AddDays(-days);
-            return DeduplicateWerReports(list)
+            return list
                 .Where(e => e.Time >= cutoff)
                 .OrderBy(e => e.Time)
                 .ToList();
@@ -217,24 +222,30 @@ namespace Optimisation_Tool.Helpers
                 : recordedAt;
         }
 
-        private static IEnumerable<RawEvent> DeduplicateWerReports(IEnumerable<RawEvent> events)
+        /// <summary>
+        /// Windows réécrit chaque rapport en attente plusieurs fois par jour (des milliers de lignes par mois).
+        /// Un même plantage n'est gardé qu'une fois, reconnu au nom de son image mémoire.
+        /// </summary>
+        private static bool IsRepeatedReport(
+            EventRecord record, DateTime recordedAt, DateTime cutoff, Dictionary<string, RawEvent?> known, out string dump)
         {
-            var seenDumps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (RawEvent ev in events)
+            dump = "";
+            if (record.Id != 1001 || record.ProviderName != "Windows Error Reporting") return false;
+            // Lu avant la mise en forme du message, de loin l'étape la plus lente.
+            dump = WerDumpName.Find(string.Join("\n", record.Properties.Select(property => property.Value?.ToString())));
+            if (dump.Length == 0) return false;
+            if (known.TryGetValue(dump, out RawEvent? first))
             {
-                if (ev.Provider.Equals("Windows Error Reporting", StringComparison.OrdinalIgnoreCase)
-                    && ev.Id == 1001
-                    && ev.RawFull.IndexOf("LiveKernelEvent", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    var dump = Regex.Match(ev.RawFull,
-                        @"(?:[A-Za-z]:)?[^\r\n]*\\(WATCHDOG-[^\\\r\n]+\.dmp)",
-                        RegexOptions.IgnoreCase);
-                    if (dump.Success && !seenDumps.Add(dump.Groups[1].Value))
-                        continue;
-                }
-                yield return ev;
+                // Le nom d'un écran bleu ne contient pas l'heure : la ligne la plus ancienne est la plus juste.
+                if (first != null && !WerTimeIsExact(dump) && recordedAt < first.Time) first.Time = recordedAt;
+                return true;
             }
+            if (!WerDumpName.TryGetTime(dump, out DateTime when, out _) || when >= cutoff.Date) return false;
+            known[dump] = null;   // plantage antérieur à la période : ignoré, même s'il est réécrit aujourd'hui
+            return true;
         }
+
+        private static bool WerTimeIsExact(string dump) => WerDumpName.TryGetTime(dump, out _, out bool hasTime) && hasTime;
 
         /// <summary>Vue « par source » : regroupe par Provider+EventID.</summary>
         public static List<LogEntry> Scan(int days)

@@ -56,7 +56,8 @@ namespace Optimisation_Tool.Helpers
 
             // ── Performance & FPS ──
             new(274197361u, "Performance & FPS", "Mode de gestion de l'alimentation",
-                O(V(0,"Normal"), V(1,"Privilégier les performances maximales"))),
+                O(V(5,"Puissance optimale (réglage d'origine)"), V(0,"Normal"), V(1,"Privilégier les performances maximales"),
+                  V(3,"Performances constantes"), V(2,"Géré par le pilote"), V(4,"Consommation minimale"))),
             new(6600001u, "Performance & FPS", "Fréquence de rafraîchissement préférée",
                 O(V(0,"Par défaut de l'application"), V(1,"La plus élevée disponible"))),
             new(549528094u, "Performance & FPS", "Optimisation multithread",
@@ -106,7 +107,17 @@ namespace Optimisation_Tool.Helpers
         }
 
         /// <summary>Lit les valeurs courantes du profil GLOBAL (ID → valeur uint). Vide si indisponible.</summary>
-        public static Dictionary<uint, uint> ReadCurrentValues()
+        public static Dictionary<uint, uint> ReadCurrentValues() => Read(session => session.CurrentGlobalProfile);
+
+        /// <summary>Réglages globaux choisis par l'utilisateur, sans les valeurs d'origine de NVIDIA.</summary>
+        internal static Dictionary<uint, uint> ReadCustomGlobal() => Read(session => session.BaseProfile, customOnly: true);
+
+        /// <summary>Valeurs du pilote pour le profil visé par un .nip. Vide si le pilote ne le connaît pas.</summary>
+        internal static Dictionary<uint, uint> ReadProfile(NipProfile profile) => Read(session => profile.IsGlobal
+            ? session.BaseProfile
+            : session.Profiles.FirstOrDefault(item => item.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase)));
+
+        private static Dictionary<uint, uint> Read(Func<DriverSettingsSession, DriverSettingsProfile?> choose, bool customOnly = false)
         {
             var result = new Dictionary<uint, uint>();
             try
@@ -115,8 +126,12 @@ namespace Optimisation_Tool.Helpers
                 try
                 {
                     using var session = DriverSettingsSession.CreateAndLoad();
-                    foreach (var s in session.CurrentGlobalProfile.Settings)
+                    foreach (var s in choose(session)?.Settings ?? Enumerable.Empty<ProfileSetting>())
                     {
+                        if (customOnly && (s.IsCurrentValuePredefined
+                            || s.SettingLocation != NvAPIWrapper.Native.DRS.DRSSettingLocation.CurrentProfile)) continue;
+                        // Réglage texte ou binaire (« none »…) : sans objet ici, ce n'est pas une erreur.
+                        if (s.CurrentValue is null or string or byte[]) continue;
                         try { result[(uint)s.SettingId] = Convert.ToUInt32(s.CurrentValue); }
                         catch (Exception ex)
                         {
@@ -128,7 +143,7 @@ namespace Optimisation_Tool.Helpers
             }
             catch (Exception ex)
             {
-                AppLog.ErrorOnce("nvidia-settings-read", "Réglages NVIDIA : lecture du profil global impossible", ex);
+                AppLog.ErrorOnce("nvidia-settings-read", "Réglages NVIDIA : lecture du profil impossible", ex);
             }
             return result;
         }
@@ -179,12 +194,12 @@ namespace Optimisation_Tool.Helpers
             sb.Append("    <ProfileName>Base Profile</ProfileName>\r\n");
             sb.Append("    <Executeables />\r\n");
             sb.Append("    <Settings>\r\n");
-            foreach (var e in Catalog)
+            foreach ((uint id, uint v) in settings)
             {
-                if (!settings.TryGetValue(e.Id, out var v)) continue;
+                string name = Catalog.Find(entry => entry.Id == id)?.Name ?? "";
                 sb.Append("      <ProfileSetting>\r\n");
-                sb.Append($"        <SettingNameInfo>{System.Security.SecurityElement.Escape(e.Name)}</SettingNameInfo>\r\n");
-                sb.Append($"        <SettingID>{e.Id}</SettingID>\r\n");
+                sb.Append($"        <SettingNameInfo>{System.Security.SecurityElement.Escape(name)}</SettingNameInfo>\r\n");
+                sb.Append($"        <SettingID>{id}</SettingID>\r\n");
                 sb.Append($"        <SettingValue>{v}</SettingValue>\r\n");
                 sb.Append("        <ValueType>Dword</ValueType>\r\n");
                 sb.Append("      </ProfileSetting>\r\n");

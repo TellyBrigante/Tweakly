@@ -796,7 +796,7 @@
                                                    Foreground="{DynamicResource ThTextTitle}"
                                                    FontFamily="{StaticResource AppFont}"
                                                    FontSize="17" FontWeight="Bold"/>
-                                        <TextBlock Text="FRÉQ. MAX" Foreground="{DynamicResource ThTextDim}"
+                                        <TextBlock Text="FRÉQ. DE BASE" Foreground="{DynamicResource ThTextDim}"
                                                    FontFamily="{StaticResource AppFont}" FontSize="9" FontWeight="Bold"
                                                    Margin="6,0,0,3" VerticalAlignment="Bottom"/>
                                     </StackPanel>

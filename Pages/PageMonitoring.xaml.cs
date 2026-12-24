@@ -83,24 +83,24 @@ namespace Optimisation_Tool.Pages
             }
         }
 
-        // ── Libération de la RAM (cache fichiers + working sets inactifs) ───────
+        // ── Libération de la RAM (cache fichiers + working sets accessibles) ────
         private async void BtnFreeRam_Click(object sender, RoutedEventArgs e)
         {
             var original = BtnFreeRam.Content;
             BtnFreeRam.IsEnabled = false;
             BtnFreeRam.Content   = "...";
-            _main.Log("Monitoring : libération de la mémoire (cache + working sets inactifs)…");
+            _main.Log("Monitoring : libération de la mémoire (cache + working sets accessibles)…");
 
             try
             {
-                double gained = await Task.Run(MemoryCleaner.FreeMemory);
+                var result = await Task.Run(() => MemoryCleaner.FreeMemory());
 
                 await TickAsync();
 
-                BtnFreeRam.Content = gained >= 0.1 ? $"✓ {gained:F1} Go" : "✓ Fait";
-                _main.Log(gained >= 0.1
-                    ? $"Monitoring : ~{gained:F1} Go de RAM rendus disponibles."
-                    : "Monitoring : mémoire libérée (peu de RAM récupérable — déjà optimal).");
+                BtnFreeRam.Content = !result.Success ? "Incomplet"
+                    : result.Value >= 0.1 ? $"✓ {result.Value:F1} Go" : "Terminé : 0 Go";
+                _main.Log($"Monitoring : variation de mémoire disponible ~{result.Value:F1} Go. " +
+                    (result.Success ? "Opérations terminées." : "Nettoyage incomplet : " + result.Error));
             }
             catch (Exception ex)
             {

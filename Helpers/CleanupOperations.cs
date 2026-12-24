@@ -33,6 +33,7 @@ namespace Optimisation_Tool.Helpers
         public int ResiduesRemoved { get; init; }
         public int Skipped { get; init; }
         public int Errors { get; init; }
+        public bool HasWarnings => Errors > 0 || Skipped > 0;
         public string Summary { get; init; } = "";
         public List<string> Details { get; init; } = new();
 
@@ -108,6 +109,7 @@ namespace Optimisation_Tool.Helpers
             {
                 foreach (string file in Directory.EnumerateFiles(path, searchPattern, options))
                 {
+                    if (ExtractedRuntimeGuard.IsProtected(path, file)) continue;
                     try
                     {
                         var info = new FileInfo(file);
@@ -142,7 +144,9 @@ namespace Optimisation_Tool.Helpers
             List<string> files;
             try
             {
-                files = Directory.EnumerateFiles(path, "*", options).ToList();
+                files = Directory.EnumerateFiles(path, "*", options)
+                    .Where(file => !ExtractedRuntimeGuard.IsProtected(path, file))
+                    .ToList();
             }
             catch (Exception ex)
             {
@@ -179,6 +183,7 @@ namespace Optimisation_Tool.Helpers
                 // récursive du dossier parent : seuls les dossiers réellement vides sont retirés.
                 foreach (string directory in Directory
                              .EnumerateDirectories(path, "*", options)
+                             .Where(directory => !ExtractedRuntimeGuard.IsProtected(path, directory))
                              .OrderByDescending(static directory => directory.Length))
                 {
                     try
@@ -221,7 +226,7 @@ namespace Optimisation_Tool.Helpers
 
                 total++;
                 string letter = drive.Name.TrimEnd('\\');
-                ProcessCommandResult result = ProcessCommand.Run("defrag", $"{letter} /L", 120_000);
+                ProcessCommandResult result = ProcessCommand.Run(WindowsSystemTools.PathFor("defrag.exe"), $"{letter} /L", 120_000);
                 if (result.Success)
                 {
                     completed++;
@@ -255,9 +260,51 @@ namespace Optimisation_Tool.Helpers
             };
         }
 
+        // Journaux dont dépendent le diagnostic de Tweakly et toute analyse de panne : jamais vidés.
+        private static readonly string[] ProtectedEventLogs =
+        {
+            "System", "Application", "Security", "Setup",
+            "Microsoft-Windows-Diagnostics-Performance",
+            "Microsoft-Windows-Kernel-WHEA",
+            "Microsoft-Windows-Kernel-Power",
+            "Microsoft-Windows-WER",
+            "Microsoft-Windows-Windows Defender",
+            "Microsoft-Windows-WindowsUpdateClient",
+            "Microsoft-Windows-Storage",
+            "Microsoft-Windows-Ntfs",
+        };
+
+        /// <summary>Accepte un nom de canal (« X/Operational ») ou de fichier (« X%4Operational »).</summary>
+        internal static bool IsProtectedEventLog(string name)
+        {
+            string channel = name.Replace("%4", "/", StringComparison.Ordinal);
+            return ProtectedEventLogs.Any(prefix =>
+                channel.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                || (prefix.Contains('-')
+                    && channel.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && channel.Length > prefix.Length
+                    && channel[prefix.Length] is '/' or '-'));
+        }
+
+        public static CleanupEstimateResult EstimateEventLogs(string directory)
+        {
+            if (!Directory.Exists(directory)) return new CleanupEstimateResult();
+            try
+            {
+                List<FileInfo> files = new DirectoryInfo(directory).EnumerateFiles("*.evtx")
+                    .Where(file => !IsProtectedEventLog(Path.GetFileNameWithoutExtension(file.Name)))
+                    .ToList();
+                return new CleanupEstimateResult { Bytes = files.Sum(file => file.Length), Files = files.Count };
+            }
+            catch
+            {
+                return new CleanupEstimateResult { Available = false, Skipped = 1 };
+            }
+        }
+
         public static CleanupOperationResult ClearEventLogs()
         {
-            ProcessCommandResult list = ProcessCommand.Run("wevtutil", "el", 15_000);
+            ProcessCommandResult list = ProcessCommand.Run(WindowsSystemTools.PathFor("wevtutil.exe"), "el", 15_000);
             if (!list.Success)
             {
                 string reason = list.FailureDescription;
@@ -278,10 +325,10 @@ namespace Optimisation_Tool.Helpers
             foreach (string rawName in list.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 string name = rawName.Trim();
-                if (name.Length == 0) continue;
+                if (name.Length == 0 || IsProtectedEventLog(name)) continue;
 
                 string quotedName = name.Replace("\"", "\\\"", StringComparison.Ordinal);
-                ProcessCommandResult clear = ProcessCommand.Run("wevtutil", $"cl \"{quotedName}\"", 5_000);
+                ProcessCommandResult clear = ProcessCommand.Run(WindowsSystemTools.PathFor("wevtutil.exe"), $"cl \"{quotedName}\"", 5_000);
                 if (clear.Success)
                 {
                     completed++;
@@ -346,7 +393,8 @@ namespace Optimisation_Tool.Helpers
                 shortcuts = new CleanupOperationResult
                 {
                     Skipped = 1,
-                    Summary = "Analyse des raccourcis arrêtée",
+                    Errors = 1,
+                    Summary = "Analyse des raccourcis non confirmée",
                     Details = { "Analyse des raccourcis : délai de 20 000 ms dépassé" },
                 };
             }
@@ -386,6 +434,7 @@ namespace Optimisation_Tool.Helpers
             int detected = 0;
             int removed = 0;
             int skipped = 0;
+            int errors = 0;
             var details = new List<string>();
             var roots = new (RegistryKey Hive, string Path)[]
             {
@@ -415,6 +464,7 @@ namespace Optimisation_Tool.Helpers
                             if (!TryExportRegistryKey(fullKeyName, details))
                             {
                                 skipped++;
+                                errors++;
                                 continue;
                             }
 
@@ -428,6 +478,7 @@ namespace Optimisation_Tool.Helpers
                                 "cleanup-app-path:" + subKeyName,
                                 "Nettoyage : App Path orphelin ignoré",
                                 ex);
+                            errors++;
                         }
                     }
                 }
@@ -436,6 +487,7 @@ namespace Optimisation_Tool.Helpers
                     skipped++;
                     details.Add("Registre inaccessible : " + path);
                     AppLog.ErrorOnce("cleanup-app-path-root:" + path, "Nettoyage : App Paths inaccessible", ex);
+                    errors++;
                 }
             }
 
@@ -448,6 +500,7 @@ namespace Optimisation_Tool.Helpers
                 Summary = detected > 0
                     ? $"{removed} App Path(s) retiré(s) sur {detected} détecté(s)"
                     : "aucun App Path orphelin",
+                Errors = errors,
                 Details = details,
             };
         }
@@ -458,7 +511,7 @@ namespace Optimisation_Tool.Helpers
             string target = NormalizeAbsolutePath(
                 key.GetValue(null, "", RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "",
                 requireExecutable: true);
-            return target.Length > 0 && DriveExists(target) && !File.Exists(target);
+            return target.Length > 0 && DriveExists(target) && IsConfirmedMissingPath(target);
         }
 
         private static CleanupOperationResult CleanOrphanStartupValues()
@@ -466,6 +519,7 @@ namespace Optimisation_Tool.Helpers
             int detected = 0;
             int removed = 0;
             int skipped = 0;
+            int errors = 0;
             var details = new List<string>();
             var roots = new (RegistryKey Hive, string Path)[]
             {
@@ -494,6 +548,7 @@ namespace Optimisation_Tool.Helpers
                     if (!TryExportRegistryKey(root.Name, details))
                     {
                         skipped += candidates.Length;
+                        errors += candidates.Length;
                         continue;
                     }
 
@@ -511,6 +566,7 @@ namespace Optimisation_Tool.Helpers
                                 "cleanup-startup:" + root.Name + ":" + valueName,
                                 "Nettoyage : démarrage orphelin ignoré",
                                 ex);
+                            errors++;
                         }
                     }
                 }
@@ -519,6 +575,7 @@ namespace Optimisation_Tool.Helpers
                     skipped++;
                     details.Add("Registre inaccessible : " + path);
                     AppLog.ErrorOnce("cleanup-startup-root:" + path, "Nettoyage : démarrage automatique inaccessible", ex);
+                    errors++;
                 }
             }
 
@@ -531,6 +588,7 @@ namespace Optimisation_Tool.Helpers
                 Summary = detected > 0
                     ? $"{removed} démarrage(s) retiré(s) sur {detected} détecté(s)"
                     : "aucun démarrage orphelin",
+                Errors = errors,
                 Details = details,
             };
         }
@@ -539,7 +597,7 @@ namespace Optimisation_Tool.Helpers
         {
             if (string.IsNullOrWhiteSpace(command)) return false;
             string executable = ExtractExecutablePath(command);
-            return executable.Length > 0 && DriveExists(executable) && !File.Exists(executable);
+            return executable.Length > 0 && DriveExists(executable) && IsConfirmedMissingPath(executable);
         }
 
         private static CleanupOperationResult CleanOrphanUninstallEntries()
@@ -547,6 +605,7 @@ namespace Optimisation_Tool.Helpers
             int detected = 0;
             int removed = 0;
             int skipped = 0;
+            int errors = 0;
             var details = new List<string>();
             var roots = new (RegistryKey Hive, string Path)[]
             {
@@ -578,6 +637,7 @@ namespace Optimisation_Tool.Helpers
                             if (!TryExportRegistryKey(fullKeyName, details))
                             {
                                 skipped++;
+                                errors++;
                                 continue;
                             }
 
@@ -588,6 +648,7 @@ namespace Optimisation_Tool.Helpers
                         {
                             skipped++;
                             AppLog.ErrorOnce("cleanup-uninstall-entry:" + subKeyName, "Nettoyage : résidu de désinstallation ignoré", ex);
+                            errors++;
                         }
                     }
                 }
@@ -596,6 +657,7 @@ namespace Optimisation_Tool.Helpers
                     skipped++;
                     details.Add($"Registre inaccessible : {path}");
                     AppLog.ErrorOnce("cleanup-uninstall-root:" + path, "Nettoyage : registre de désinstallation inaccessible", ex);
+                    errors++;
                 }
             }
 
@@ -608,6 +670,7 @@ namespace Optimisation_Tool.Helpers
                 Summary = detected > 0
                     ? $"{removed} entrée(s) retirée(s) sur {detected} détectée(s)"
                     : "aucune entrée orpheline",
+                Errors = errors,
                 Details = details,
             };
         }
@@ -629,7 +692,7 @@ namespace Optimisation_Tool.Helpers
                     $"cleanup-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{safeName}.reg");
 
                 ProcessCommandResult export = ProcessCommand.Run(
-                    "reg.exe",
+                    WindowsSystemTools.PathFor("reg.exe"),
                     $"export \"{fullKeyName}\" \"{backupPath}\" /y",
                     10_000);
                 if (export.Success && File.Exists(backupPath))
@@ -669,19 +732,19 @@ namespace Optimisation_Tool.Helpers
             string normalizedLocation = NormalizeAbsolutePath(installLocation, requireExecutable: false);
             if (normalizedLocation.Length == 0
                 || !DriveExists(normalizedLocation)
-                || Directory.Exists(normalizedLocation))
+                || !IsConfirmedMissingPath(normalizedLocation))
                 return false;
 
             string executable = ExtractExecutablePath(uninstallString);
             if (executable.Length == 0
                 || !DriveExists(executable)
-                || File.Exists(executable))
+                || !IsConfirmedMissingPath(executable))
                 return false;
 
             string displayIcon = NormalizeAbsolutePath(
                 (key.GetValue("DisplayIcon") as string ?? "").Split(',')[0],
                 requireExecutable: true);
-            if (displayIcon.Length > 0 && File.Exists(displayIcon))
+            if (displayIcon.Length > 0 && !IsConfirmedMissingPath(displayIcon))
                 return false;
 
             return true;
@@ -694,6 +757,24 @@ namespace Optimisation_Tool.Helpers
         {
             string? root = Path.GetPathRoot(path);
             return !string.IsNullOrWhiteSpace(root) && Directory.Exists(root);
+        }
+
+        internal static bool IsConfirmedMissingPath(string path, Func<string, FileAttributes>? readAttributes = null)
+        {
+            // File.Exists masque aussi les erreurs d'accès : seules les absences explicites autorisent le nettoyage.
+            try
+            {
+                _ = (readAttributes ?? File.GetAttributes)(path);
+                return false;
+            }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                or System.Security.SecurityException or ArgumentException or NotSupportedException)
+            {
+                AppLog.ErrorOnce("cleanup-path-unavailable:" + path, "Résidus : chemin non vérifiable, conservé", ex);
+                return false;
+            }
         }
 
         private static string ExtractExecutablePath(string command)
@@ -878,7 +959,7 @@ namespace Optimisation_Tool.Helpers
             if (string.IsNullOrEmpty(drive) || !Directory.Exists(drive))
                 return false;
 
-            return !File.Exists(expanded) && !Directory.Exists(expanded);
+            return IsConfirmedMissingPath(expanded);
         }
 
         private static void ReleaseComObject(object? value)

@@ -202,9 +202,9 @@ namespace Optimisation_Tool.Helpers
             }
 
             if (files.Any(p => p.IndexOf(@"\Saved\Logs\", StringComparison.OrdinalIgnoreCase) >= 0))
-                ctx.Facts.Add("log Unreal Engine modifie dans Saved\\Logs");
+                ctx.Facts.Add("log Unreal Engine modifié dans Saved\\Logs");
             if (files.Any(p => Path.GetFileName(p).Equals("Player.log", StringComparison.OrdinalIgnoreCase)))
-                ctx.Facts.Add("log Unity Player.log modifie");
+                ctx.Facts.Add("log Unity Player.log modifié");
         }
 
         private static Dictionary<string, string> ReadIniKeys(string path, IEnumerable<string> keys)

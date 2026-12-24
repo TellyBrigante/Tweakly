@@ -14,6 +14,8 @@ try
     failed += await Run("isolated 32 and 64-bit views", IsolatedViews);
     failed += await Run("missing key cannot be repaired", MissingKeyCannotBeRepaired);
     failed += await Run("subkeys are enumerated without write access", SubKeysAreEnumerated);
+    failed += await Run("recursive key removal and undo stay isolated", RecursiveKeyRemovalAndUndo);
+    failed += await Run("key removal respects 32 and 64-bit views", KeyRemovalRespectsViews);
     failed += await Run("context inspection works on an isolated hive", ContextInspectionUsesIsolatedHive);
     failed += await Run("offline corpus reads copied hives only", OfflineCorpusReadsCopies);
     failed += await Run("offline corpus refuses unresolved 32-bit view", OfflineCorpusRefusesUnprovenView);
@@ -26,7 +28,7 @@ finally
     hive.DeleteFiles();
 }
 
-Console.WriteLine($"{10 - failed}/10 Windows hive tests passed.");
+Console.WriteLine($"{12 - failed}/12 Windows hive tests passed.");
 return failed == 0 ? 0 : 1;
 
 async Task DwordRepairAndUndo()
@@ -108,6 +110,71 @@ async Task SubKeysAreEnumerated()
     True(result.SubKeyNames.Contains("ChildA"));
     True(result.SubKeyNames.Contains("ChildB"));
     await Task.CompletedTask;
+}
+
+async Task RecursiveKeyRemovalAndUndo()
+{
+    RegistryAddress key = new(
+        RegistryHiveId.LocalMachine,
+        RegistryViewId.Registry64,
+        @"SOFTWARE\TweaklyRemoval",
+        "RootValue");
+    RegistryAddress child = key with { KeyPath = key.KeyPath + @"\Child", ValueName = "ChildValue" };
+    RegistryAddress nested = child with { KeyPath = child.KeyPath + @"\Nested", ValueName = "Binary" };
+    RegistryAddress sibling = key with { KeyPath = @"SOFTWARE\TweaklySibling", ValueName = "Keep" };
+    hive.Seed(key, RawRegistryValue.String("root"));
+    hive.Seed(child, RawRegistryValue.DWord(42));
+    hive.Seed(nested, new RawRegistryValue(RegistryValueType.Binary, [0x00, 0xFF, 0x10]));
+    hive.Seed(sibling, RawRegistryValue.String("keep"));
+
+    WindowsRegistryBackend backend = hive.CreateBackend();
+    var journal = new InMemoryKeyRemovalJournal();
+    var engine = new RegistryKeyRemovalEngine(backend, journal);
+    RegistryKeyRemovalCandidate candidate = engine.CaptureCandidate(
+        "WINDOWS-HIVE-REMOVE-001",
+        key,
+        "Isolated registry hive test",
+        "Recursive removal test.");
+
+    RegistryKeyRemovalResult removal = await engine.RemoveAsync(candidate);
+    True(removal.Success);
+    False(backend.ReadKey(key).Snapshot!.KeyExists);
+    True(ReadValue(backend, sibling).ContentEquals(RawRegistryValue.String("keep")));
+
+    RegistryKeyRemovalUndoResult undo = await engine.UndoAsync(removal.Transaction.Id);
+    True(undo.Success);
+    True(ReadValue(backend, key).ContentEquals(RawRegistryValue.String("root")));
+    True(ReadValue(backend, child).ContentEquals(RawRegistryValue.DWord(42)));
+    True(ReadValue(backend, nested).ContentEquals(
+        new RawRegistryValue(RegistryValueType.Binary, [0x00, 0xFF, 0x10])));
+}
+
+async Task KeyRemovalRespectsViews()
+{
+    RegistryAddress address32 = new(
+        RegistryHiveId.LocalMachine,
+        RegistryViewId.Registry32,
+        @"SOFTWARE\TweaklyRemovalViews",
+        "View");
+    RegistryAddress address64 = address32 with { View = RegistryViewId.Registry64 };
+    hive.Seed(address32, RawRegistryValue.DWord(32));
+    hive.Seed(address64, RawRegistryValue.DWord(64));
+
+    WindowsRegistryBackend backend = hive.CreateBackend();
+    var journal = new InMemoryKeyRemovalJournal();
+    var engine = new RegistryKeyRemovalEngine(backend, journal);
+    RegistryKeyRemovalCandidate candidate = engine.CaptureCandidate(
+        "WINDOWS-HIVE-REMOVE-002",
+        address64,
+        "Isolated registry hive test",
+        "Registry view isolation test.");
+
+    RegistryKeyRemovalResult removal = await engine.RemoveAsync(candidate);
+    True(removal.Success);
+    True(ReadValue(backend, address32).ContentEquals(RawRegistryValue.DWord(32)));
+    False(backend.ReadKey(address64).Snapshot!.KeyExists);
+    True((await engine.UndoAsync(removal.Transaction.Id)).Success);
+    True(ReadValue(backend, address64).ContentEquals(RawRegistryValue.DWord(64)));
 }
 
 async Task ContextInspectionUsesIsolatedHive()
@@ -316,4 +383,57 @@ static async Task Throws<TException>(Func<Task> action)
     }
 
     throw new InvalidOperationException($"Expected {typeof(TException).Name}.");
+}
+
+sealed class InMemoryKeyRemovalJournal : IRegistryKeyRemovalJournal
+{
+    private readonly Dictionary<Guid, RegistryKeyRemovalTransaction> _transactions = [];
+
+    public Task SaveAsync(
+        RegistryKeyRemovalTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _transactions[transaction.Id] = transaction.DeepCopy();
+        return Task.CompletedTask;
+    }
+
+    public Task<RegistryKeyRemovalTransaction?> GetAsync(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(
+            _transactions.TryGetValue(id, out RegistryKeyRemovalTransaction? transaction)
+                ? transaction.DeepCopy()
+                : null);
+    }
+
+    public Task<IReadOnlyList<RegistryKeyRemovalTransaction>> GetIncompleteAsync(
+        CancellationToken cancellationToken) =>
+        SelectAsync(
+            transaction => transaction.State is RegistryKeyRemovalState.Prepared or
+                RegistryKeyRemovalState.UndoPrepared,
+            cancellationToken);
+
+    public Task<IReadOnlyList<RegistryKeyRemovalTransaction>> GetBlockingAsync(
+        CancellationToken cancellationToken) =>
+        SelectAsync(
+            transaction => transaction.State is RegistryKeyRemovalState.Prepared or
+                RegistryKeyRemovalState.RollbackFailed or
+                RegistryKeyRemovalState.UndoPrepared or
+                RegistryKeyRemovalState.UndoFailed,
+            cancellationToken);
+
+    private Task<IReadOnlyList<RegistryKeyRemovalTransaction>> SelectAsync(
+        Func<RegistryKeyRemovalTransaction, bool> predicate,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<RegistryKeyRemovalTransaction> result = _transactions.Values
+            .Where(predicate)
+            .Select(transaction => transaction.DeepCopy())
+            .ToArray();
+        return Task.FromResult(result);
+    }
 }

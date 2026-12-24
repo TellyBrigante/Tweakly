@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Text.RegularExpressions;
+using Optimisation_Tool.WindowsHealth;
 
 namespace Optimisation_Tool.Helpers
 {
@@ -277,7 +279,9 @@ namespace Optimisation_Tool.Helpers
         // ── Carte graphique : largeur du lien PCIe ──────────────────────────────
         private static void CheckGpuLink(List<HealthItem> items)
         {
-            using var p = Process.Start(new ProcessStartInfo("nvidia-smi",
+            // Contrôle propre à NVIDIA : sans son pilote, il n'y a rien à mesurer ni à signaler.
+            if (!global::GpuTuningLab.Core.NvidiaSmiLocator.IsInstalled) return;
+            using var p = Process.Start(new ProcessStartInfo(global::GpuTuningLab.Core.NvidiaSmiLocator.Path,
                 "--query-gpu=name,pcie.link.width.current,pcie.link.width.max --format=csv,noheader,nounits")
             {
                 UseShellExecute        = false,
@@ -453,15 +457,28 @@ namespace Optimisation_Tool.Helpers
             return s;
         }
 
-        private static void CheckUnexpectedShutdowns(List<HealthItem> items) => AddEventCheck(items,
-            "Système", "System", "Stabilité",
-            "*[System[(EventID=41 or EventID=6008) and TimeCreated[timediff(@SystemTime) <= 2592000000]]]",
-            "Aucun arrêt inattendu (30 derniers jours)", "{0} arrêt(s) inattendu(s) sur 30 jours", HStatus.Warning);
+        // Mêmes lectures que le bilan de l'accueil : les deux pages ne peuvent plus se contredire.
+        // Windows écrit deux lignes par arrêt (41 et 6008) et en écrit aussi pour un écran bleu.
+        private static void CheckUnexpectedShutdowns(List<HealthItem> items) => AddCount(items, "Système", "Stabilité",
+            EventQueries.PowerLosses().Count, "Aucun arrêt brutal hors écran bleu (30 derniers jours)",
+            "arrêt brutal sans écran bleu sur 30 jours", "arrêts brutaux sans écran bleu sur 30 jours", HStatus.Warning);
 
-        private static void CheckBsod(List<HealthItem> items) => AddEventCheck(items,
-            "Système", "System", "Écrans bleus",
-            "*[System[Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001 and TimeCreated[timediff(@SystemTime) <= 2592000000]]]",
-            "Aucun écran bleu (30 derniers jours)", "{0} écran(s) bleu(s) sur 30 jours", HStatus.Warning);
+        private static void CheckBsod(List<HealthItem> items)
+        {
+            List<BlueScreen> crashes = EventQueries.BlueScreens();
+            string codes = string.Join(", ", crashes.Select(crash => $"0x{crash.Code:X}").Distinct());
+            AddCount(items, "Système", "Écrans bleus", crashes.Count, "Aucun écran bleu (30 derniers jours)",
+                $"écran bleu sur 30 jours (code {codes})", $"écrans bleus sur 30 jours (code {codes})", HStatus.Critical);
+        }
+
+        private static void AddCount(List<HealthItem> items, string category, string title,
+            int count, string none, string singular, string plural, HStatus status) => items.Add(new HealthItem
+            {
+                Category = category,
+                Title    = title,
+                Message  = count == 0 ? none : HealthText.Plural(count, singular, plural),
+                Status   = count == 0 ? HStatus.Ok : status,
+            });
 
         private static void CheckWhea(List<HealthItem> items) => AddEventCheck(items,
             "Système", "System", "Erreurs matérielles",
@@ -499,16 +516,16 @@ namespace Optimisation_Tool.Helpers
             "*[System[(EventID=1000 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= 2592000000]]]",
             "Aucun plantage de logiciel (30 derniers jours)", "{0} plantage(s) de logiciel sur 30 jours", HStatus.Warning);
 
-        // Plantages du pilote GPU (TDR) : « Display driver stopped responding » (event 4101)
-        private static void CheckGpuCrashes(List<HealthItem> items) => AddEventCheck(items,
-            "Carte graphique", "System", "Plantages pilote GPU",
-            "*[System[Provider[@Name='Display'] and EventID=4101 and TimeCreated[timediff(@SystemTime) <= 2592000000]]]",
-            "Aucun plantage du pilote GPU (30 derniers jours)", "{0} plantage(s) du pilote GPU sur 30 jours", HStatus.Warning);
+        // Erreurs du pilote et blocages « WATCHDOG » : l'événement 4101 seul ne voyait presque rien sur NVIDIA.
+        private static void CheckGpuCrashes(List<HealthItem> items) => AddCount(items, "Carte graphique", "Plantages pilote GPU",
+            GraphicsFaults.Read().Count, "Aucun plantage du pilote GPU (30 derniers jours)",
+            "blocage de la carte graphique sur 30 jours", "blocages de la carte graphique sur 30 jours", HStatus.Warning);
 
         // Surchauffe : température GPU instantanée vs seuils (refroidissement défaillant)
         private static void CheckGpuTemp(List<HealthItem> items)
         {
-            using var p = Process.Start(new ProcessStartInfo("nvidia-smi",
+            if (!global::GpuTuningLab.Core.NvidiaSmiLocator.IsInstalled) return;
+            using var p = Process.Start(new ProcessStartInfo(global::GpuTuningLab.Core.NvidiaSmiLocator.Path,
                 "--query-gpu=temperature.gpu --format=csv,noheader,nounits")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
@@ -522,12 +539,23 @@ namespace Optimisation_Tool.Helpers
                 catch (Exception ex) { AppLog.ErrorOnce("health-gpu-temperature-kill", "Bilan de santé : arrêt de nvidia-smi impossible", ex); }
                 throw new TimeoutException("nvidia-smi n'a pas répondu en 4 s");
             }
-            if (!int.TryParse((line ?? "").Trim(), out int t) || t <= 0 || t > 150)
+            if (!TryParseGpuTemperature(line, out int t))
                 throw new InvalidDataException("température GPU invalide");
 
             var st  = t >= 90 ? HStatus.Critical : t >= 83 ? HStatus.Warning : HStatus.Ok;
             var msg = t >= 83 ? $"{t} °C — élevée (refroidissement à vérifier)" : $"{t} °C — normale";
             items.Add(new HealthItem { Category = "Carte graphique", Title = "Température GPU", Message = msg, Status = st });
+        }
+
+        // Certains pilotes NVIDIA renvoient une valeur décimale (« 51.64 ») au lieu d'un entier.
+        internal static bool TryParseGpuTemperature(string? raw, out int celsius)
+        {
+            celsius = 0;
+            if (!double.TryParse((raw ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                || value <= 0 || value > 150)
+                return false;
+            celsius = (int)Math.Round(value);
+            return true;
         }
 
         private static int ParseInt(string s)

@@ -32,7 +32,8 @@ public sealed class IsolatedRegistryHive : IDisposable
     public WindowsRegistryBackend CreateBackend() => new(
         ResolveRoot,
         applyWow64ViewFlags: false,
-        static address => address);
+        static address => address,
+        restoreSecurityDescriptors: false);
 
     public void Seed(RegistryAddress address, RawRegistryValue value)
     {
@@ -107,7 +108,7 @@ public sealed class IsolatedRegistryHive : IDisposable
 
     private static SafeRegistryHandle Load(string path)
     {
-        int access = NativeRegistry.KeyRead | NativeRegistry.KeyWrite;
+        int access = NativeRegistry.KeyRead | NativeRegistry.KeyWrite | NativeRegistry.Delete;
         int error = NativeRegistry.RegLoadAppKey(path, out SafeRegistryHandle key, access, 0, 0);
         NativeRegistry.ThrowIfError(error, "Unable to load an isolated registry hive.");
         return key;

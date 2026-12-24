@@ -105,7 +105,7 @@ namespace Optimisation_Tool.Pages
                     }
                     catch (Exception ex)
                     {
-                        AppLog.Error("Optimisation GPU : rechargement du dernier resultat", ex);
+                        AppLog.Error("Optimisation GPU : rechargement du dernier résultat", ex);
                     }
                 }
             }
@@ -701,6 +701,16 @@ namespace Optimisation_Tool.Pages
             _ => name
         };
 
+        private static string TranslateWorkload(string details) => details
+            .Replace("compute", "calcul", StringComparison.OrdinalIgnoreCase)
+            .Replace("memory", "mémoire", StringComparison.OrdinalIgnoreCase)
+            .Replace("encode", "encodage", StringComparison.OrdinalIgnoreCase)
+            .Replace("decode", "décodage", StringComparison.OrdinalIgnoreCase)
+            .Replace("observations", "relevés", StringComparison.OrdinalIgnoreCase)
+            .Replace("consecutive", "consécutifs", StringComparison.OrdinalIgnoreCase)
+            .Replace("N/A %", "non mesuré", StringComparison.Ordinal)
+            .Replace("N/A", "non mesuré", StringComparison.Ordinal);
+
         private static string ToFrenchReason(string reason)
         {
             if (reason.Contains("Undervolt protocol blocked", StringComparison.OrdinalIgnoreCase))
@@ -726,22 +736,15 @@ namespace Optimisation_Tool.Pages
             }
 
             if (reason.Contains("GPU workload already active", StringComparison.OrdinalIgnoreCase))
-                return reason.Replace(
+                return TranslateWorkload(reason.Replace(
                     "GPU workload already active:",
                     "Le GPU est déjà utilisé :",
-                    StringComparison.OrdinalIgnoreCase);
+                    StringComparison.OrdinalIgnoreCase));
             if (reason.Contains("Concurrent GPU workload detected during measurement", StringComparison.OrdinalIgnoreCase))
-                return reason
-                    .Replace(
-                        "Concurrent GPU workload detected during measurement:",
-                        "une autre application a utilisé le GPU pendant le test :",
-                        StringComparison.OrdinalIgnoreCase)
-                    .Replace("compute", "calcul", StringComparison.OrdinalIgnoreCase)
-                    .Replace("memory", "mémoire", StringComparison.OrdinalIgnoreCase)
-                    .Replace("encode", "encodage", StringComparison.OrdinalIgnoreCase)
-                    .Replace("decode", "décodage", StringComparison.OrdinalIgnoreCase)
-                    .Replace("observations", "relevés", StringComparison.OrdinalIgnoreCase)
-                    .Replace("consecutive", "consécutifs", StringComparison.OrdinalIgnoreCase);
+                return TranslateWorkload(reason.Replace(
+                    "Concurrent GPU workload detected during measurement:",
+                    "une autre application a utilisé le GPU pendant le test :",
+                    StringComparison.OrdinalIgnoreCase));
             if (reason.Contains("different workload package", StringComparison.OrdinalIgnoreCase)
                 || reason.Contains("predates workload package fingerprinting", StringComparison.OrdinalIgnoreCase))
                 return "Les outils de test ont changé depuis cette mesure. Refais la référence stock avant toute comparaison.";

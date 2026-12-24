@@ -185,6 +185,9 @@ namespace Optimisation_Tool.Pages
             SplitHeadline(TxtCpuHead, TxtCpuBig, TxtCpuDetails,  d.GetValueOrDefault("cpu",  ""), CpuExtract);
             SplitHeadline(TxtRamHead, TxtRamBig, TxtRamDetails,  d.GetValueOrDefault("ram",  ""), RamExtract);
             SplitHeadline(TxtGpuHead, TxtGpuBig, TxtGpuDetails,  d.GetValueOrDefault("gpu",  ""), GpuExtract);
+            // Le total et la VRAM sont déjà écrits en grand juste à côté.
+            TxtRamHead.Text = System.Text.RegularExpressions.Regex.Match(TxtRamHead.Text, @"\(([^)]+)\)").Groups[1].Value;
+            TxtGpuHead.Text = TxtGpuHead.Text.Split('|')[0].Trim();
             SplitHeadline(TxtOsHead,  null,      TxtOsDetails,   d.GetValueOrDefault("os",   ""), null);
             SplitHeadline(TxtDiskHead,TxtDiskBig,TxtDiskDetails, d.GetValueOrDefault("disk", ""), DiskExtract);
             SplitHeadline(TxtMbHead,  null,      TxtMbDetails,   d.GetValueOrDefault("mb",   ""), null);
@@ -266,9 +269,9 @@ namespace Optimisation_Tool.Pages
             }
         }
 
-        // CPU : "Intel Core Ultra 7 265K\n20C / 20T | L3 : 30 Mo | L2 : 36 Mo\nFréq. max : 3,9 GHz\nArrow Lake | Socket : LGA1851"
-        //   big = la fréquence max (genre "3,9 GHz")
-        //   details = MULTI-LIGNE : toutes les lignes après le nom SAUF la fréq. max (qui est dans big)
+        // CPU : "Intel Core Ultra 7 265K\n20C / 20T | L3 : 30 Mo | L2 : 36 Mo\nFréq. de base : 3,9 GHz\nArrow Lake | Socket : LGA1851"
+        //   big = la fréquence de base (genre "3,9 GHz")
+        //   details = MULTI-LIGNE : toutes les lignes après le nom SAUF la fréquence (qui est dans big)
         private static (string big, string details) CpuExtract(string raw)
         {
             var lines = raw.Replace("\r", "").Split('\n')
@@ -277,7 +280,7 @@ namespace Optimisation_Tool.Pages
                 .ToList();
             var m = System.Text.RegularExpressions.Regex.Match(raw, @"(\d+[,.]?\d*)\s*GHz");
             string big = m.Success ? m.Groups[1].Value.Replace('.', ',') + " GHz" : "";
-            // Détails = toutes les lignes après la 1ère (nom), sauf "Fréq. max" déjà dans big
+            // Détails = toutes les lignes après la 1ère (nom), sauf la fréquence déjà dans big
             var detailLines = lines.Skip(1)
                 .Where(l => !l.StartsWith("Fréq.", StringComparison.OrdinalIgnoreCase));
             string details = string.Join("\n", detailLines);
@@ -1064,7 +1067,7 @@ namespace Optimisation_Tool.Pages
             {
                 var args = $"--query-gpu=name,{genField},pcie.link.gen.current,pcie.link.width.max,pcie.link.width.current,pstate " +
                            "--format=csv,noheader,nounits";
-                ProcessCommandResult result = ProcessCommand.Run("nvidia-smi", args, 4000);
+                ProcessCommandResult result = ProcessCommand.Run(global::GpuTuningLab.Core.NvidiaSmiLocator.Path, args, 4000);
                 if (!result.Success)
                 {
                     AppLog.WriteOnce("specs-gpu-pcie-" + genField,
@@ -1306,7 +1309,7 @@ $rows = foreach ($d in $devices) {
             try
             {
                 string encodedScript = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-                using var p = Process.Start(new ProcessStartInfo("powershell.exe",
+                using var p = Process.Start(new ProcessStartInfo(WindowsSystemTools.PowerShellPath,
                     "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + encodedScript)
                 {
                     UseShellExecute = false,

@@ -46,7 +46,7 @@ public sealed class WevtutilEvidenceCollector : IStabilityEvidenceCollector
         string query = $"*[System[TimeCreated[@SystemTime>='{start}' and @SystemTime<='{end}']]]";
         var info = new ProcessStartInfo
         {
-            FileName = "wevtutil.exe",
+            FileName = Path.Combine(Environment.SystemDirectory, "wevtutil.exe"),
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,

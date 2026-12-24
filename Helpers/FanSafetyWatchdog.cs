@@ -46,12 +46,12 @@ public sealed class FanSafetyWatchdogClient : IDisposable
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (controls.Length == 0)
-            throw new InvalidOperationException("Aucun canal ne peut etre protege par le watchdog.");
+            throw new InvalidOperationException("Aucun canal ne peut être protégé par le watchdog.");
 
         string executable = Environment.ProcessPath
-            ?? throw new InvalidOperationException("L'executable Tweakly est introuvable pour le watchdog.");
+            ?? throw new InvalidOperationException("L'exécutable Tweakly est introuvable pour le watchdog.");
         if (!File.Exists(executable))
-            throw new InvalidOperationException("L'executable Tweakly est introuvable pour le watchdog.");
+            throw new InvalidOperationException("L'exécutable Tweakly est introuvable pour le watchdog.");
 
         string token = Guid.NewGuid().ToString("N");
         using var readyEvent = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(token, "Ready"));
@@ -75,14 +75,14 @@ public sealed class FanSafetyWatchdogClient : IDisposable
         try
         {
             process = Process.Start(startInfo)
-                ?? throw new InvalidOperationException("Le watchdog n'a pas pu etre lance.");
+                ?? throw new InvalidOperationException("Le watchdog n'a pas pu être lancé.");
             if (!readyEvent.WaitOne(ReadyTimeout) || process.HasExited)
-                throw new InvalidOperationException("Le watchdog n'a pas confirme sa surveillance.");
+                throw new InvalidOperationException("Le watchdog n'a pas confirmé sa surveillance.");
             var client = new FanSafetyWatchdogClient(process, disarmEvent, restoreEvent, heartbeatEvent);
             if (process.HasExited)
             {
                 client.Dispose();
-                throw new InvalidOperationException("Le watchdog s'est arrete juste apres son armement.");
+                throw new InvalidOperationException("Le watchdog s'est arrêté juste après son armement.");
             }
             client.Pulse();
             return client;
@@ -128,7 +128,7 @@ public sealed class FanSafetyWatchdogClient : IDisposable
         }
         catch (Exception ex)
         {
-            AppLog.Error("Ventilation : arret du watchdog impossible", ex);
+            AppLog.Error("Ventilation : arrêt du watchdog impossible", ex);
             return false;
         }
     }
@@ -231,7 +231,7 @@ public sealed class FanSafetyWatchdogClient : IDisposable
                 if (disarmEvent.WaitOne(0))
                     return 0;
                 if (parent.HasExited)
-                    return RestoreAndLog(controls, "arret inattendu de Tweakly");
+                    return RestoreAndLog(controls, "arrêt inattendu de Tweakly");
                 if (Stopwatch.GetElapsedTime(lastHeartbeat) > HeartbeatTimeout)
                     return RestoreAndLog(controls, "absence de signal de vie de Tweakly");
 
@@ -290,12 +290,12 @@ public static class FanSafetyRestore
         if (session is null)
         {
             if (watchdog is null)
-                return new(true, "Aucun controle logiciel actif.");
+                return new(true, "Aucun contrôle logiciel actif.");
             bool fallbackOnly = watchdog.RestoreNow();
             watchdog.Dispose();
             return fallbackOnly
-                ? new(true, "Le watchdog a restaure le controle du BIOS.")
-                : new(false, "Le watchdog n'a pas confirme le retour au BIOS.");
+                ? new(true, "Le watchdog a restauré le contrôle du BIOS.")
+                : new(false, "Le watchdog n'a pas confirmé le retour au BIOS.");
         }
 
         Exception? localError = null;
@@ -308,7 +308,7 @@ public static class FanSafetyRestore
         catch (Exception ex)
         {
             localError = ex;
-            AppLog.Error("Ventilation : premiere restauration BIOS refusee", ex);
+            AppLog.Error("Ventilation : première restauration BIOS refusée", ex);
         }
 
         try
@@ -319,7 +319,7 @@ public static class FanSafetyRestore
         catch (Exception ex)
         {
             localError = ex;
-            AppLog.Error("Ventilation : seconde restauration BIOS refusee", ex);
+            AppLog.Error("Ventilation : seconde restauration BIOS refusée", ex);
         }
 
         if (localRestored)
@@ -327,16 +327,16 @@ public static class FanSafetyRestore
             bool disarmed = watchdog?.Disarm() ?? true;
             watchdog?.Dispose();
             if (!disarmed)
-                AppLog.Write("Ventilation : controle BIOS restaure, mais watchdog encore actif jusqu'a la fermeture.");
-            return new(true, "Le controle du BIOS a ete restaure.");
+                AppLog.Write("Ventilation : contrôle BIOS restauré, mais watchdog encore actif jusqu'à la fermeture.");
+            return new(true, "Le contrôle du BIOS a été restauré.");
         }
 
         bool fallback = watchdog?.RestoreNow() ?? false;
         watchdog?.Dispose();
         if (fallback)
-            return new(true, "Le watchdog a restaure le controle du BIOS.");
+            return new(true, "Le watchdog a restauré le contrôle du BIOS.");
 
         string detail = localError?.GetBaseException().Message ?? "erreur inconnue";
-        return new(false, "Retour au BIOS non confirme : " + detail);
+        return new(false, "Retour au BIOS non confirmé : " + detail);
     }
 }

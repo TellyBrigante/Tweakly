@@ -43,8 +43,11 @@ public static class UpdatePackageValidator
             ?? throw new InvalidDataException("Tweakly.exe introuvable dans l'archive.");
     }
 
+    // chcp 65001 : le fichier est écrit en UTF-8. Sans cette ligne, cmd.exe le relit avec la page
+    // de codes OEM et un dossier accentué (C:\Users\Rémy\…) devient introuvable pour robocopy.
     public static string BuildUpdaterScript(string sourceDirectory, string installDirectory, string exePath) =>
         "@echo off\r\n" +
+        "chcp 65001 >nul\r\n" +
         ":wait\r\n" +
         "tasklist /fi \"imagename eq Tweakly.exe\" 2>nul | find /i \"Tweakly.exe\" >nul\r\n" +
         "if not errorlevel 1 (\r\n" +

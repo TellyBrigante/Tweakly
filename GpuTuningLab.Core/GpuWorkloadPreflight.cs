@@ -30,7 +30,7 @@ public static class GpuWorkloadPreflight
         Encoding oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
         var info = new ProcessStartInfo
         {
-            FileName = "nvidia-smi",
+            FileName = NvidiaSmiLocator.Path,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,

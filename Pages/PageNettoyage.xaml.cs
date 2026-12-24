@@ -85,81 +85,110 @@ namespace Optimisation_Tool.Pages
 
             _isRunning = true;
             BtnLancer.IsEnabled = false;
-            TxtLastSummary.Text = "";
-            TxtGlobalProgress.Text = $"0 / {selected.Count} étape(s)";
-            StatusBanner.Visibility = Visibility.Collapsed;
-
-            foreach (var ui in GetStepUis())
-                SetStepIdle(ui);
-
-            _main.Log("Nettoyage en cours...");
-
-            long freed = 0;
-            int ops = 0;
-            int residues = 0;
-            int residuesRemoved = 0;
-            int skipped = 0;
-            int errors = 0;
-            int done = 0;
-
-            foreach (var step in selected)
+            bool completed = false;
+            try
             {
-                SetStepRunning(step.Ui, step.RunningText);
+                TxtLastSummary.Text = "";
+                TxtGlobalProgress.Text = $"0 / {selected.Count} étape(s)";
+                StatusBanner.Visibility = Visibility.Collapsed;
 
-                CleanupOperationResult result;
-                try
+                foreach (var ui in GetStepUis())
+                    SetStepIdle(ui);
+
+                _main.Log("Nettoyage en cours...");
+
+                long freed = 0;
+                int ops = 0;
+                int residues = 0;
+                int residuesRemoved = 0;
+                int skipped = 0;
+                int errors = 0;
+                int done = 0;
+
+                foreach (var step in selected)
                 {
-                    result = await Task.Run(step.Work);
+                    SetStepRunning(step.Ui, step.RunningText);
+
+                    CleanupOperationResult result;
+                    try
+                    {
+                        result = await Task.Run(step.Work);
+                    }
+                    catch (Exception ex)
+                    {
+                        result = new CleanupOperationResult
+                        {
+                            Errors = 1,
+                            Summary = "Erreur",
+                            Details = { ex.Message }
+                        };
+                    }
+
+                    freed += result.Freed;
+                    ops += result.Ops;
+                    residues += result.Residues;
+                    residuesRemoved += result.ResiduesRemoved;
+                    skipped += result.Skipped;
+                    errors += result.Errors;
+
+                    foreach (var d in result.Details)
+                        _main.Log("Nettoyage : " + d);
+
+                    SetStepDone(step.Ui, result);
+                    done++;
+                    TxtGlobalProgress.Text = $"{done} / {selected.Count} étape(s)";
                 }
+
+                _main.Log($"Nettoyage terminé - {FormatBytes(freed)} libérés ({ops} opération(s)).");
+
+                string summary = BuildSummary(selected, freed, residues, residuesRemoved, skipped, errors);
+                TxtLastSummary.Text = summary;
+                if (errors == 0)
+                {
+                    string okText = skipped > 0
+                        ? summary + ". Certains éléments n'ont pas été traités ; consulter le journal."
+                        : summary;
+                    Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, true, okText, "");
+                    if (skipped > 0)
+                    {
+                        StatusText.Text = okText;
+                        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "ThWarn");
+                    }
+                }
+                else
+                {
+                    Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, false, summary,
+                        "Nettoyage incomplet : " + summary + ". Consulter le journal pour le détail.");
+                }
+
+                foreach (var step in selected)
+                    step.Ui.Check.IsChecked = false;
+
+                completed = true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Nettoyage : exécution interrompue", ex);
+                TxtLastSummary.Text = "Nettoyage interrompu : " + ex.Message;
+                Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, false,
+                    "", TxtLastSummary.Text);
+            }
+            finally
+            {
+                _isRunning = false;
+                BtnLancer.IsEnabled = true;
+                UpdateSelectionVisuals(keepFinished: true);
+            }
+            if (completed)
+            {
+                try { await RefreshEstimatesAsync(force: true); }
                 catch (Exception ex)
                 {
-                    result = new CleanupOperationResult
-                    {
-                        Errors = 1,
-                        Summary = "Erreur",
-                        Details = { ex.Message }
-                    };
+                    AppLog.Error("Nettoyage : actualisation des estimations", ex);
+                    Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, false,
+                        "", "Nettoyage terminé ; estimation de l’espace disponible impossible.");
                 }
-
-                freed += result.Freed;
-                ops += result.Ops;
-                residues += result.Residues;
-                residuesRemoved += result.ResiduesRemoved;
-                skipped += result.Skipped;
-                errors += result.Errors;
-
-                foreach (var d in result.Details)
-                    _main.Log("Nettoyage : " + d);
-
-                SetStepDone(step.Ui, result);
-                done++;
-                TxtGlobalProgress.Text = $"{done} / {selected.Count} etape(s)";
             }
-
-            _main.Log($"Nettoyage terminé - {FormatBytes(freed)} libérés ({ops} opération(s)).");
-
-            string summary = BuildSummary(selected, freed, residues, residuesRemoved, skipped, errors);
-            TxtLastSummary.Text = summary;
-            if (errors == 0)
-            {
-                string okText = skipped > 0
-                    ? summary + ". Fichiers ouverts ignorés, aucune action requise."
-                    : summary;
-                Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, true, okText, "");
-            }
-            else
-            {
-                Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, false, summary,
-                    "Nettoyage incomplet : une cible n'a pas pu être ouverte.");
-            }
-
-            foreach (var step in selected)
-                step.Ui.Check.IsChecked = false;
-
-            _isRunning = false;
-            BtnLancer.IsEnabled = true;
-            UpdateSelectionVisuals(keepFinished: true);
-            await RefreshEstimatesAsync(force: true);
         }
 
         private StepUi[] GetStepUis() =>
@@ -274,7 +303,9 @@ namespace Optimisation_Tool.Pages
             ui.Status.SetResourceReference(ForegroundProperty, secondary ? "ThTextDim" : "ThTextSub");
         }
 
-        private async Task RefreshEstimatesAsync(bool force = false)
+        private async Task RefreshEstimatesAsync(
+            bool force = false,
+            Func<string, CleanupEstimateResult>? measureOverride = null)
         {
             if (_isRunning) return;
 
@@ -325,12 +356,14 @@ namespace Optimisation_Tool.Pages
                         NvidiaCachePaths(local)
                             .Select(static path => CleanupOperations.EstimateFolder(path))
                             .ToArray())),
-                    (GetStepUi(ChkEventLogs), () => CleanupOperations.EstimateFolder(eventLogs, "*.evtx", recursive: false)),
+                    (GetStepUi(ChkEventLogs), () => CleanupOperations.EstimateEventLogs(eventLogs)),
                 };
 
                 foreach ((StepUi ui, Func<CleanupEstimateResult> measure) in work)
                 {
-                    CleanupEstimateResult estimate = await Task.Run(measure);
+                    string targetName = ui.Check.Name;
+                    CleanupEstimateResult estimate = await Task.Run(() =>
+                        measureOverride is null ? measure() : measureOverride(targetName));
                     if (generation != _estimateGeneration || _isRunning) return;
 
                     _estimates[ui.Check.Name] = estimate;
@@ -339,6 +372,21 @@ namespace Optimisation_Tool.Pages
                 }
 
                 _estimatesUpdatedAt = DateTime.UtcNow;
+            }
+            catch (Exception ex)
+            {
+                _estimates.Clear();
+                _estimatesUpdatedAt = DateTime.MinValue;
+                if (_isRunning) return;
+                foreach (StepUi ui in GetStepUis().Where(item =>
+                    item.Check.Name is not nameof(ChkTrimSSD) and not nameof(ChkResidues)))
+                {
+                    ui.Status.Text = "Estimation indisponible";
+                    ui.Status.SetResourceReference(ForegroundProperty, "ThWarn");
+                }
+                AppLog.Error("Nettoyage : estimation de l’espace récupérable", ex);
+                Helpers.TweakFeedback.ShowSimple(StatusBanner, StatusDot, StatusText, false,
+                    "", "Calcul de l’espace récupérable impossible : " + ex.Message);
             }
             finally
             {
@@ -394,7 +442,7 @@ namespace Optimisation_Tool.Pages
         {
             ui.Progress.IsIndeterminate = false;
             ui.Progress.Value = 100;
-            string brush = result.Errors > 0 ? "ThWarn" : "ThOk";
+            string brush = result.HasWarnings ? "ThWarn" : "ThOk";
             ui.Status.Text = string.IsNullOrWhiteSpace(result.Summary) ? "Terminé" : result.Summary;
             ui.Status.SetResourceReference(ForegroundProperty, brush);
             ui.Progress.SetResourceReference(Control.ForegroundProperty, brush);

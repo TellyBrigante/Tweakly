@@ -18,6 +18,9 @@ internal static partial class NativeRegistry
     internal const int KeyCreateSubKey = 0x0004;
     internal const int KeyEnumerateSubKeys = 0x0008;
     internal const int KeyReadControl = 0x00020000;
+    internal const int Delete = 0x00010000;
+    internal const int WriteDac = 0x00040000;
+    internal const int WriteOwner = 0x00080000;
     internal const int KeyWow64_64Key = 0x0100;
     internal const int KeyWow64_32Key = 0x0200;
     internal const int KeyRead = KeyReadControl | KeyQueryValue | KeyEnumerateSubKeys;
@@ -112,12 +115,23 @@ internal static partial class NativeRegistry
         SafeRegistryHandle hKey,
         string valueName);
 
+    [LibraryImport("advapi32.dll", EntryPoint = "RegDeleteTreeW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int RegDeleteTree(
+        nint hKey,
+        string subKey);
+
     [LibraryImport("advapi32.dll", EntryPoint = "RegGetKeySecurity")]
     internal static partial int RegGetKeySecurity(
         SafeRegistryHandle hKey,
         int securityInformation,
         byte[]? securityDescriptor,
         ref uint descriptorSize);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "RegSetKeySecurity")]
+    internal static partial int RegSetKeySecurity(
+        SafeRegistryHandle hKey,
+        int securityInformation,
+        byte[] securityDescriptor);
 
     [LibraryImport("advapi32.dll", EntryPoint = "RegLoadAppKeyW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int RegLoadAppKey(

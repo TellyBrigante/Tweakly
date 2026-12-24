@@ -246,14 +246,14 @@ namespace Optimisation_Tool.Pages
                              msg => { _main.Log(msg); msgs.Add(msg); }));
 
             StateRead actual = await Task.Run(ReadStateDetailed);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Telemetrie Windows", doTel, actual.Telemetrie);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Télémétrie Windows", doTel, actual.Telemetrie);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Identifiant publicitaire", doAdID, actual.AdID);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Historique d'activite", doActivity, actual.ActivityHistory);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Historique d'activité", doActivity, actual.ActivityHistory);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Recherche Bing", doBing, actual.BingSearch);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Personnalisation de saisie", doInk, actual.InputPersonal);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Localisation", doLoc, actual.Location);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Rapports d'erreurs Windows", doWER, actual.WER);
-            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Experiences personnalisees", doTailored, actual.TailoredExp);
+            Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Expériences personnalisées", doTailored, actual.TailoredExp);
             Helpers.TweakFeedback.VerifyApplied(msgs, _main.Log, "Inventaire applications", doCompat, actual.CompatTel);
 
             Helpers.TweakFeedback.ApplyDetectedState(ChkTelemetrie, actual.Telemetrie, _main.Log, "Télémétrie");

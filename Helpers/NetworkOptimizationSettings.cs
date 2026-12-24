@@ -103,7 +103,7 @@ namespace Optimisation_Tool.Helpers
                 if (!TryReadNagle(out bool actual, out string readError))
                     throw new InvalidOperationException(readError);
                 if (actual != disabled)
-                    throw new InvalidOperationException("Windows n'a pas conserve l'etat TCP demande");
+                    throw new InvalidOperationException("Windows n'a pas conservé l'état TCP demandé");
 
                 message = $"Nagle : DÉSACTIVÉ sur {Math.Max(0, targets.Count - 1)} interface(s) active(s), état précédent sauvegardé.";
                 return true;

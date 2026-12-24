@@ -9,6 +9,12 @@ namespace Optimisation_Tool.Helpers
     {
         public const string CommunitySource = "winget";
 
+        public const int UpdateNotApplicable = unchecked((int)0x8A15002B);
+        public const int PackageAlreadyInstalled = unchecked((int)0x8A150061);
+
+        public static bool IsAlreadyInstalled(int exitCode)
+            => exitCode == UpdateNotApplicable || exitCode == PackageAlreadyInstalled;
+
         private static readonly Regex PackageIdPattern = new(
             @"^[A-Za-z0-9][A-Za-z0-9._+-]{2,127}$",
             RegexOptions.CultureInvariant | RegexOptions.Compiled);

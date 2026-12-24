@@ -1,6 +1,7 @@
 <UserControl x:Class="Optimisation_Tool.Pages.PageAccueil"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:health="clr-namespace:Optimisation_Tool.WindowsHealth"
              Background="Transparent"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True"
@@ -197,6 +198,7 @@
         </Style>
     </UserControl.Resources>
 
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid Margin="22,18,22,18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>   <!-- En-tête -->
@@ -208,8 +210,9 @@
             <RowDefinition Height="*"/>      <!-- Activité récente (prend tout l'espace bas) -->
         </Grid.RowDefinitions>
 
-        <!-- ══════ EN-TÊTE ══════ -->
-        <Border Grid.Row="0"
+        <!-- ══════ EN-TÊTE + ÉTAT DE WINDOWS ══════ -->
+        <StackPanel Grid.Row="0">
+        <Border
                 Style="{StaticResource DashboardPanel}"
                 Padding="0"
                 Margin="0,0,0,16"
@@ -292,6 +295,8 @@
                 </Border>
             </Grid>
         </Border>
+        <health:HealthPanel x:Name="WindowsHealth" Margin="0,0,0,16"/>
+        </StackPanel>
 
         <Grid Grid.Row="1" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
@@ -664,11 +669,10 @@
                     <TextBlock Text="&#xE9D5;" Style="{StaticResource DashHdrIcon}"/>
                     <TextBlock Text="ACTIVITÉ RÉCENTE" Style="{StaticResource DashHdrLbl}"/>
                 </StackPanel>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="ActivityList"/>
-                </ScrollViewer>
+                <StackPanel x:Name="ActivityList"/>
             </DockPanel>
         </Border>
 
     </Grid>
+    </ScrollViewer>
 </UserControl>

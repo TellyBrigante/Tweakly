@@ -5,6 +5,14 @@ namespace Optimisation_Tool.Helpers
 {
     internal static class WindowsSystemTools
     {
+        /// <summary>Windows PowerShell 5.1, livré avec Windows mais hors de la racine de System32.</summary>
+        public static string PowerShellPath => System.IO.Path.Combine(
+            Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+
+        /// <summary>L'Explorateur est dans le dossier de Windows, pas dans System32.</summary>
+        public static string ExplorerPath => System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
         public static string PathFor(string executableName)
         {
             string name = System.IO.Path.GetFileName(executableName ?? "");

@@ -1,0 +1,156 @@
+<UserControl x:Class="Optimisation_Tool.WindowsHealth.HealthPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <UserControl.Resources>
+        <Style x:Key="HealthText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThTextDim}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="HealthTitle" TargetType="TextBlock" BasedOn="{StaticResource HealthText}">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThTextBody}"/>
+        </Style>
+        <Style x:Key="HealthFigure" TargetType="TextBlock" BasedOn="{StaticResource HealthTitle}">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThTextTitle}"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Margin" Value="0,4,0,2"/>
+        </Style>
+
+        <!-- Barre d'avancement plate, sans animation -->
+        <Style x:Key="HealthProgress" TargetType="ProgressBar">
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" CornerRadius="4" Background="{DynamicResource ThTrack}"
+                                    BorderThickness="1" BorderBrush="{DynamicResource ThBorder}"/>
+                            <Border x:Name="PART_Indicator" CornerRadius="4" HorizontalAlignment="Left"
+                                    Background="{DynamicResource ThPrimary}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Case à cocher plate : toute la ligne est cliquable, sans animation -->
+        <Style x:Key="HealthCheck" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="4" BorderThickness="1"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Background="{DynamicResource ThTrack}" BorderBrush="{DynamicResource ThTextDim}">
+                                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                           Foreground="{DynamicResource ThPrimaryText}" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource ThPrimary}"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource ThPrimary}"/>
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource ThAccentIcon}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource ThAccentIcon}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Box" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HealthGroupHeader" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="7" Padding="8,7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ThHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ThHover}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource ThPanel}" BorderBrush="{DynamicResource ThBorder}"
+            BorderThickness="1" CornerRadius="12" Padding="18,16">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Border x:Name="Led" Width="9" Height="9" CornerRadius="2" Margin="0,0,9,0"
+                                VerticalAlignment="Center" Background="{DynamicResource ThTextDim}"/>
+                        <TextBlock x:Name="TxtHeadline" Text="État de Windows" Style="{StaticResource HealthTitle}"
+                                   FontSize="16" Foreground="{DynamicResource ThTextTitle}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtStatus" Text="Tweakly va vérifier six domaines. Rien n'est modifié sans ton accord."
+                               Style="{StaticResource HealthText}" Margin="18,3,0,0"/>
+                </StackPanel>
+                <Button x:Name="BtnScan" Grid.Column="1" Content="Analyser" Padding="16,9"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource SecondaryBtnStyle}" Click="BtnScan_Click"/>
+                <Button x:Name="BtnFix" Grid.Column="2" Content="Corriger" Padding="18,9" Margin="10,0,0,0"
+                        VerticalAlignment="Center" IsEnabled="False"
+                        Style="{StaticResource PrimaryBtnStyle}" Click="BtnFix_Click"/>
+            </Grid>
+
+            <StackPanel x:Name="ProgressBox" Margin="0,16,0,0" Visibility="Collapsed">
+                <ProgressBar x:Name="Bar" Style="{StaticResource HealthProgress}" Minimum="0" Maximum="1"
+                             AutomationProperties.Name="Avancement"/>
+                <DockPanel Margin="0,7,0,0">
+                    <TextBlock x:Name="TxtElapsed" DockPanel.Dock="Right" Style="{StaticResource HealthText}" Margin="14,0,0,0"/>
+                    <TextBlock x:Name="TxtProgress" Style="{StaticResource HealthText}" Foreground="{DynamicResource ThTextBody}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </StackPanel>
+
+            <!-- Ce que Tweakly contrôle, et le résultat de chaque domaine -->
+            <UniformGrid x:Name="Tiles" Columns="3" Margin="-5,11,-5,0"/>
+
+            <Border x:Name="ResultBox" Visibility="Collapsed" Margin="0,10,0,0" Padding="12,10" CornerRadius="8"
+                    BorderThickness="1" Background="{DynamicResource ThSecBtn}" BorderBrush="{DynamicResource ThBorder}">
+                <StackPanel x:Name="ResultList"/>
+            </Border>
+
+            <StackPanel x:Name="Groups" Margin="-8,12,-8,0"/>
+            <TextBlock x:Name="TxtUnavailable" Style="{StaticResource HealthText}" Margin="0,4,0,0"
+                       FontWeight="SemiBold" Foreground="{DynamicResource ThTextBody}" Visibility="Collapsed"/>
+        </StackPanel>
+    </Border>
+</UserControl>

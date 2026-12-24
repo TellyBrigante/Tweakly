@@ -51,7 +51,7 @@ public static class FanHardwareInventory
             computer.Open();
             IHardware? motherboard = computer.Hardware.FirstOrDefault(x => x.HardwareType == HardwareType.Motherboard);
             if (motherboard is null)
-                return Unavailable("Carte mere non detectee.");
+                return Unavailable("Carte mère non détectée.");
 
             var tachometers = new List<FanTachometerDescriptor>();
             var controls = new List<FanControlDescriptor>();
@@ -64,8 +64,8 @@ public static class FanHardwareInventory
                 .Select(match => ToDetected(match, hardwareNames, vendorMetadata))
                 .ToArray();
             string controller = matched.Count == 0
-                ? motherboard.SubHardware.FirstOrDefault()?.Name ?? "Non expose"
-                : hardwareNames.GetValueOrDefault(matched[0].HardwareId, "Controleur carte mere");
+                ? motherboard.SubHardware.FirstOrDefault()?.Name ?? "Non exposé"
+                : hardwareNames.GetValueOrDefault(matched[0].HardwareId, "Contrôleur carte mère");
 
             return new FanHardwareInventoryResult
             {
@@ -74,14 +74,14 @@ public static class FanHardwareInventory
                 ControllerName = controller,
                 Channels = channels,
                 Message = channels.Length > 0
-                    ? $"{channels.Length} canal(aux) de carte mere pilotable(s) avec retour de vitesse detecte(s)."
-                    : "Aucun canal de carte mere actif avec retour de vitesse et controle logiciel."
+                    ? $"{channels.Length} canal(aux) de carte mère pilotable(s) avec retour de vitesse détecté(s)."
+                    : "Aucun canal de carte mère actif avec retour de vitesse et contrôle logiciel."
             };
         }
         catch (Exception ex)
         {
-            AppLog.ErrorOnce("fan-inventory-read", "Ventilation : inventaire materiel impossible", ex);
-            return Unavailable("Inventaire materiel indisponible.");
+            AppLog.ErrorOnce("fan-inventory-read", "Ventilation : inventaire matériel impossible", ex);
+            return Unavailable("Inventaire matériel indisponible.");
         }
         finally
         {
@@ -141,7 +141,7 @@ public static class FanHardwareInventory
         {
             Id = match.Control.Id,
             DisplayName = metadata?.DisplayName ?? FriendlyName(match.Tachometer.Name),
-            HardwareName = hardwareNames.GetValueOrDefault(match.HardwareId, "Controleur carte mere"),
+            HardwareName = hardwareNames.GetValueOrDefault(match.HardwareId, "Contrôleur carte mère"),
             Index = match.Index,
             Rpm = match.Tachometer.Rpm!.Value,
             ControlPercent = match.Control.CurrentPercent ?? 0,
@@ -161,8 +161,8 @@ public static class FanHardwareInventory
     private static FanHardwareInventoryResult Unavailable(string message) => new()
     {
         Available = false,
-        MotherboardName = "Non detectee",
-        ControllerName = "Non detecte",
+        MotherboardName = "Non détectée",
+        ControllerName = "Non détecté",
         Channels = [],
         Message = message
     };

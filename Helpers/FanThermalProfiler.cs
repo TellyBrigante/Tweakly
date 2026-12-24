@@ -45,7 +45,7 @@ public static class FanThermalProfiler
                                      channel.Role is FanRole.Cpu or FanRole.Chassis or FanRole.Radiator)
             .ToArray();
         if (usable.Length == 0)
-            throw new InvalidOperationException("Aucun ventilateur calibre n'est disponible pour le test thermique.");
+            throw new InvalidOperationException("Aucun ventilateur calibré n'est disponible pour le test thermique.");
 
         var trials = usable.ToDictionary(
             static channel => channel.Id,
@@ -195,9 +195,9 @@ public static class FanThermalProfiler
             await Task.Delay(SampleInterval, cancellationToken).ConfigureAwait(false);
             FanControlSnapshot snapshot = session.ReadControlSnapshot();
             double temperature = snapshot.CpuTemperatureC
-                ?? throw new InvalidOperationException("La temperature CPU n'est pas disponible pendant la mise en temperature.");
+                ?? throw new InvalidOperationException("La température CPU n'est pas disponible pendant la mise en température.");
             if (temperature >= EmergencyTemperatureC)
-                throw new InvalidOperationException($"Limite de securite atteinte pendant la mise en temperature ({temperature:0.0} \u00b0C)." );
+                throw new InvalidOperationException($"Limite de sécurité atteinte pendant la mise en température ({temperature:0.0} \u00b0C)." );
 
             double elapsed = completedSeconds + Math.Min(stopwatch.Elapsed.TotalSeconds, duration.TotalSeconds);
             int percent = 10 + (int)Math.Round(elapsed * 89.0 / totalSeconds);
@@ -221,7 +221,7 @@ public static class FanThermalProfiler
             await Task.Delay(SampleInterval, cancellationToken).ConfigureAwait(false);
             FanControlSnapshot snapshot = session.ReadControlSnapshot();
             double temperature = snapshot.CpuTemperatureC
-                ?? throw new InvalidOperationException("La temperature CPU n'est pas disponible.");
+                ?? throw new InvalidOperationException("La température CPU n'est pas disponible.");
             readings.Add(temperature);
             progress?.Report(new(
                 "Mesure de la temp\u00e9rature au repos",
@@ -254,7 +254,7 @@ public static class FanThermalProfiler
             await Task.Delay(SampleInterval, cancellationToken).ConfigureAwait(false);
             FanControlSnapshot snapshot = session.ReadControlSnapshot();
             double temperature = snapshot.CpuTemperatureC
-                ?? throw new InvalidOperationException("La temperature CPU n'est pas disponible pendant le test.");
+                ?? throw new InvalidOperationException("La température CPU n'est pas disponible pendant le test.");
             temperatures.Add(temperature);
             temperatureSettled = FanTemperatureStabilityAnalyzer.IsSettled(temperatures);
             foreach (FanTelemetrySample fan in snapshot.Fans)
@@ -288,7 +288,7 @@ public static class FanThermalProfiler
         }
 
         if (temperatures.Count == 0)
-            throw new InvalidOperationException("Aucune temperature n'a ete mesuree pendant le test thermique.");
+            throw new InvalidOperationException("Aucune température n'a été mesurée pendant le test thermique.");
 
         double maximum = temperatures.TakeLast(Math.Min(20, temperatures.Count)).Max();
         var trial = new ThermalTrial

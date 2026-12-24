@@ -20,7 +20,7 @@ namespace Optimisation_Tool.Pages
         private bool _loading = false;
 
         // Source unique de la version + dépôt GitHub
-        public const string AppVersion = "1.5.3";
+        public const string AppVersion = "1.6.0";
         private const string RepoOwner = "TellyBrigante";
         private const string RepoName  = "Tweakly";
         private static readonly string RepoUrl = $"https://github.com/{RepoOwner}/{RepoName}";
@@ -126,8 +126,12 @@ namespace Optimisation_Tool.Pages
 
         // ── Check de MAJ (appelé au démarrage + manuellement) ──────────────────
 
+        /// <summary>Raison du dernier échec de vérification, vide si GitHub a répondu : un échec n'est pas « à jour ».</summary>
+        internal static string LastCheckError { get; private set; } = "";
+
         public static async Task<(bool hasUpdate, string tag, string url, string assetUrl, string sha256, string notes)> CheckForUpdateAsync()
         {
+            LastCheckError = "";
             try
             {
                 var apiUrl = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
@@ -137,7 +141,11 @@ namespace Optimisation_Tool.Pages
 
                 using var timeoutCts = new CancellationTokenSource(UpdateTransferPolicy.CheckTimeout);
                 using var resp = await Http.SendAsync(req, timeoutCts.Token);
-                if (!resp.IsSuccessStatusCode) return (false, "", "", "", "", "");
+                if (!resp.IsSuccessStatusCode)
+                {
+                    LastCheckError = $"GitHub a répondu {(int)resp.StatusCode}, réessaie plus tard.";
+                    return (false, "", "", "", "", "");
+                }
 
                 var json = await resp.Content.ReadAsStringAsync();
                 using var doc = JsonDocument.Parse(json);
@@ -206,12 +214,17 @@ namespace Optimisation_Tool.Pages
                         Helpers.AppLog.Write(
                             $"MAJ : release {tag} détectée mais SANS ligne « SHA256: » dans son descriptif — " +
                             "ignorée par sécurité (intégrité non vérifiable).");
+                        LastCheckError = $"{tag} est publiée sans empreinte de sécurité, elle est ignorée.";
                         return (false, "", "", "", "", "");
                     }
                     return (true, tag, url, assetUrl, sha256, notes);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                LastCheckError = "GitHub est injoignable, vérifie ta connexion.";
+                Helpers.AppLog.ErrorOnce("update-check", "MAJ : vérification impossible", ex);
+            }
             return (false, "", "", "", "", "");
         }
 
@@ -273,6 +286,11 @@ namespace Optimisation_Tool.Pages
                     TxtUpdateStatus.Text = $"Mise à jour disponible : {tag}  —  tu as la v{AppVersion}";
                     BtnDownloadUpdate.Visibility = Visibility.Visible;
                     _main.Log($"Réglages : mise à jour disponible — {tag}.");
+                }
+                else if (LastCheckError.Length > 0)
+                {
+                    TxtUpdateStatus.Text = "Vérification impossible. " + LastCheckError;
+                    _main.Log("Réglages : vérification des mises à jour impossible. " + LastCheckError);
                 }
                 else
                 {
@@ -384,7 +402,7 @@ namespace Optimisation_Tool.Pages
         /// <summary>Lance le script de mise à jour (caché) et ferme l'application.</summary>
         public static void LaunchUpdaterAndExit(string batPath)
         {
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{batPath}\"")
+            Process.Start(new ProcessStartInfo(Helpers.WindowsSystemTools.PathFor("cmd.exe"), $"/c \"{batPath}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow  = true,
@@ -410,6 +428,19 @@ namespace Optimisation_Tool.Pages
         {
             if (_loading) return;
             bool enable = ChkStartup.IsChecked == true;
+            if (enable && Helpers.FolderWriteAccess.IsWritableWithoutElevation(Helpers.PathLayout.Root)
+                && MessageBox.Show(
+                    "Tweakly se trouve dans un dossier que n'importe quel programme peut modifier, même sans droits "
+                    + "administrateur :\n" + Helpers.PathLayout.Root + "\n\n"
+                    + "Au démarrage, Windows lancerait donc avec tous les droits un fichier qu'un logiciel malveillant "
+                    + "pourrait avoir remplacé. Pour supprimer ce risque, déplace d'abord le dossier Tweakly dans "
+                    + "« C:\\Program Files ».\n\nActiver quand même le démarrage automatique ?",
+                    "Démarrage avec Windows", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+                != MessageBoxResult.Yes)
+            {
+                _loading = true; ChkStartup.IsChecked = false; _loading = false;
+                return;
+            }
             bool ok = enable ? Helpers.StartupManager.Enable() : Helpers.StartupManager.Disable();
             if (ok)
             {
@@ -503,7 +534,7 @@ namespace Optimisation_Tool.Pages
 
         private void BtnOpenFolder_Click(object sender, RoutedEventArgs e)
         {
-            try { using var _ = Process.Start("explorer.exe", AppDomain.CurrentDomain.BaseDirectory); }
+            try { using var _ = Process.Start(Helpers.WindowsSystemTools.ExplorerPath, AppDomain.CurrentDomain.BaseDirectory); }
             catch (Exception ex) { _main.Log($"Réglages : erreur ouverture dossier — {ex.Message}"); }
         }
 

@@ -250,8 +250,9 @@ namespace Optimisation_Tool.Helpers
             0x7A or 0x4A or 0x77 => "disk",                     // I/O pagination, IRQL+disque
             0x1A or 0x4E or 0x50 or 0xC1 or 0xC5 or 0x109 or 0x124 => "ram-or-driver",
             0x116 or 0x117 or 0x119 => "gpu",
-            0x101 or 0x133 => "cpu",                            // watchdogs CPU
-            0xD1 or 0x3B or 0x7E or 0xEA or 0x9F => "driver",   // drivers spécifiquement
+            0x101 => "cpu",                                     // un cœur ne répond plus
+            // 0x133 : un pilote a gardé la main trop longtemps (DPC), le processeur n'est pas en cause.
+            0xD1 or 0x3B or 0x7E or 0xEA or 0x9F or 0x133 => "driver",
             _ => "unknown"
         };
     }

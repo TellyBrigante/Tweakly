@@ -56,6 +56,20 @@ var tests = new (string Name, Func<Task> Run)[]
     ("unreadable file association ProgID is not reported missing", UnreadableAssociationIsNotMissing),
 };
 
+tests = args.Contains("--software-residues", StringComparer.Ordinal)
+    ? SoftwareResidueTests.All().ToArray()
+    : args.Contains("--association-resolution", StringComparer.Ordinal)
+        ? AssociationResolutionTests.All().ToArray()
+        : args.Contains("--key-removal", StringComparer.Ordinal)
+            ? RegistryKeyRemovalTests.All().ToArray()
+            : args.Contains("--key-removal-journal", StringComparer.Ordinal)
+                ? RegistryKeyRemovalJournalTests.All().ToArray()
+                : tests.Concat(SoftwareResidueTests.All())
+                    .Concat(AssociationResolutionTests.All())
+                    .Concat(RegistryKeyRemovalTests.All())
+                    .Concat(RegistryKeyRemovalJournalTests.All())
+                    .ToArray();
+
 int failed = 0;
 foreach ((string name, Func<Task> run) in tests)
 {

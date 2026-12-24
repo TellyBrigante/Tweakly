@@ -131,7 +131,7 @@ namespace Optimisation_Tool.Helpers
                 // Sampler 1 Hz cheap (GetSystemTimes + GlobalMemoryStatusEx + GPU NvAPI) → SysSample
                 // (% CPU global, RAM, télémétrie GPU) + médiane FPS live. Rien de lourd.
                 _sampler = new System.Threading.Timer(_ => TakeSample(), null, 1000, 1000);
-                AppLog.Write($"GameSession : capture demarree ({(exeName ?? "tous process")}) — stream stdout");
+                AppLog.Write($"GameSession : capture démarrée ({(exeName ?? "tous process")}) — stream stdout");
                 return true;
             }
             catch (Exception ex)
@@ -210,7 +210,7 @@ namespace Optimisation_Tool.Helpers
                     SystemContext = _sysContext,
                 };
             }
-            AppLog.Write($"GameSession : capture terminee — {cap.Processes.Count} process, {cap.Processes.Sum(p => p.Frames.Count)} frames.");
+            AppLog.Write($"GameSession : capture terminée — {cap.Processes.Count} process, {cap.Processes.Sum(p => p.Frames.Count)} frames.");
             return cap.Processes.Count == 0 ? null : cap;
         }
 

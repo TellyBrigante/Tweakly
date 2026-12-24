@@ -4,11 +4,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RegistryRepair.Windows;
 
-public sealed class WindowsRegistryBackend : IRegistryBackend, IRegistryInspectionBackend
+public sealed class WindowsRegistryBackend : IRegistryBackend, IRegistryKeyTreeBackend
 {
     private readonly Func<RegistryAddress, nint> _rootResolver;
     private readonly Func<RegistryAddress, RegistryAddress> _addressMapper;
     private readonly bool _applyWow64ViewFlags;
+    private readonly bool _restoreSecurityDescriptors;
 
     public WindowsRegistryBackend()
         : this(ResolveSystemRoot, applyWow64ViewFlags: true, static address => address)
@@ -18,11 +19,13 @@ public sealed class WindowsRegistryBackend : IRegistryBackend, IRegistryInspecti
     internal WindowsRegistryBackend(
         Func<RegistryAddress, nint> rootResolver,
         bool applyWow64ViewFlags,
-        Func<RegistryAddress, RegistryAddress>? addressMapper = null)
+        Func<RegistryAddress, RegistryAddress>? addressMapper = null,
+        bool restoreSecurityDescriptors = true)
     {
         _rootResolver = rootResolver;
         _applyWow64ViewFlags = applyWow64ViewFlags;
         _addressMapper = addressMapper ?? (static address => address);
+        _restoreSecurityDescriptors = restoreSecurityDescriptors;
     }
 
     public RegistryReadResult Read(RegistryAddress address)
@@ -201,6 +204,122 @@ public sealed class WindowsRegistryBackend : IRegistryBackend, IRegistryInspecti
             error = NativeRegistry.RegDeleteValue(key, normalized.ValueName);
             if (error is not NativeRegistry.ErrorSuccess and not NativeRegistry.ErrorFileNotFound)
                 NativeRegistry.ThrowIfError(error, "Unable to remove the repaired registry value.");
+        }
+    }
+
+    public void DeleteTree(RegistryAddress address)
+    {
+        RegistryAddress normalized = address.Normalize() with { ValueName = string.Empty };
+        RegistryAddress mapped = _addressMapper(normalized);
+        int separator = mapped.KeyPath.LastIndexOf('\\');
+        string parentPath = separator < 0 ? string.Empty : mapped.KeyPath[..separator];
+        string keyName = separator < 0 ? mapped.KeyPath : mapped.KeyPath[(separator + 1)..];
+        if (keyName.Length == 0)
+            throw new RegistryRepairException("The registry tree path has no removable key name.");
+
+        int error;
+        if (parentPath.Length == 0)
+        {
+            error = NativeRegistry.RegDeleteTree(_rootResolver(normalized), keyName);
+        }
+        else
+        {
+            int view = _applyWow64ViewFlags
+                ? normalized.View == RegistryViewId.Registry64
+                    ? NativeRegistry.KeyWow64_64Key
+                    : NativeRegistry.KeyWow64_32Key
+                : 0;
+            int access = NativeRegistry.Delete |
+                NativeRegistry.KeyEnumerateSubKeys |
+                NativeRegistry.KeyQueryValue |
+                NativeRegistry.KeySetValue |
+                view;
+            error = NativeRegistry.RegOpenKeyEx(
+                _rootResolver(normalized),
+                parentPath,
+                0,
+                access,
+                out SafeRegistryHandle parent);
+            if (error == NativeRegistry.ErrorFileNotFound)
+                return;
+            NativeRegistry.ThrowIfError(error, "Unable to open the registry tree parent for deletion.");
+            using (parent)
+                error = NativeRegistry.RegDeleteTree(parent.DangerousGetHandle(), keyName);
+        }
+
+        if (error is not NativeRegistry.ErrorSuccess and not NativeRegistry.ErrorFileNotFound)
+            NativeRegistry.ThrowIfError(error, "Unable to delete the registry tree.");
+    }
+
+    public void RestoreTree(RegistryAddress address, RegistryKeyTreeSnapshot snapshot)
+    {
+        if (!snapshot.Key.KeyExists)
+            throw new RegistryRepairException("A missing registry tree cannot be restored.");
+
+        RegistryAddress normalized = address.Normalize() with { ValueName = string.Empty };
+        DeleteTree(normalized);
+        RestoreTreeNode(normalized, snapshot);
+    }
+
+    private void RestoreTreeNode(RegistryAddress address, RegistryKeyTreeSnapshot snapshot)
+    {
+        RegistryAddress mapped = _addressMapper(address);
+        int view = _applyWow64ViewFlags
+            ? address.View == RegistryViewId.Registry64
+                ? NativeRegistry.KeyWow64_64Key
+                : NativeRegistry.KeyWow64_32Key
+            : 0;
+        int access = NativeRegistry.KeyRead |
+            NativeRegistry.KeyWrite |
+            (_restoreSecurityDescriptors ? NativeRegistry.WriteDac | NativeRegistry.WriteOwner : 0) |
+            view;
+        int error = NativeRegistry.RegCreateKeyEx(
+            _rootResolver(address),
+            mapped.KeyPath,
+            0,
+            null,
+            0,
+            access,
+            nint.Zero,
+            out SafeRegistryHandle key,
+            out _);
+        NativeRegistry.ThrowIfError(error, "Unable to recreate the registry key.");
+
+        using (key)
+        {
+            foreach ((string name, RawRegistryValue value) in snapshot.Key.Values)
+            {
+                error = NativeRegistry.RegSetValueEx(
+                    key,
+                    name,
+                    0,
+                    (uint)value.Type,
+                    value.Data,
+                    checked((uint)value.Data.Length));
+                NativeRegistry.ThrowIfError(error, "Unable to restore a registry value.");
+            }
+
+            foreach ((string name, RegistryKeyTreeSnapshot child) in snapshot.SubKeys)
+            {
+                if (string.IsNullOrWhiteSpace(name) || name.Contains('\\'))
+                    throw new RegistryRepairException("The registry tree backup contains an invalid subkey name.");
+                RestoreTreeNode(
+                    address with { KeyPath = address.KeyPath + "\\" + name },
+                    child);
+            }
+
+            if (_restoreSecurityDescriptors)
+            {
+                string encodedDescriptor = snapshot.Key.SecurityDescriptorSddl
+                    ?? throw new RegistryRepairException(
+                        "The registry tree backup has no security descriptor.");
+                byte[] descriptor = Convert.FromBase64String(encodedDescriptor);
+                error = NativeRegistry.RegSetKeySecurity(
+                    key,
+                    NativeRegistry.SecurityInformation,
+                    descriptor);
+                NativeRegistry.ThrowIfError(error, "Unable to restore registry key security.");
+            }
         }
     }
 

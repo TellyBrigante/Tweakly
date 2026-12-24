@@ -66,7 +66,7 @@ internal static class WindowSizing
         }
         catch (Exception ex)
         {
-            AppLog.Error("Fenetre : lecture de la zone de travail", ex);
+            AppLog.Error("Fenêtre : lecture de la zone de travail", ex);
         }
 
         return SystemParameters.WorkArea;

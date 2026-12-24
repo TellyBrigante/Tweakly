@@ -828,7 +828,7 @@ namespace Optimisation_Tool.Helpers
         private static bool TryRunNvidiaSmi(string arguments, string logKey, out string output)
         {
             output = "";
-            ProcessCommandResult result = ProcessCommand.Run("nvidia-smi", arguments, 4000);
+            ProcessCommandResult result = ProcessCommand.Run(global::GpuTuningLab.Core.NvidiaSmiLocator.Path, arguments, 4000);
             if (!result.Started)
             {
                 AppLog.WriteOnce(logKey + "-start",

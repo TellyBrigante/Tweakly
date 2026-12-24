@@ -106,6 +106,8 @@ namespace Optimisation_Tool
 
             Loaded += (_, _) =>
             {
+                Helpers.ExtractedRuntimeGuard.HoldOwnFiles();
+
                 // Migration silencieuse vers le layout v1.2.8 (config\ + data\<sous-dossiers>\).
                 // DOIT être appelée AVANT tout helper qui touche aux fichiers. Idempotente, blindée.
                 try { Helpers.PathLayout.MigrateIfNeeded(); } catch { }
@@ -998,7 +1000,7 @@ namespace Optimisation_Tool
             try
             {
                 Helpers.AppLog.Write(
-                    $"Fenetre : {step} | state={WindowState} | visible={IsVisible} | taskbar={ShowInTaskbar} | active={IsActive} | startup={App.LaunchedAtStartup} | afterUpdate={App.LaunchedAfterUpdate}");
+                    $"Fenêtre : {step} | state={WindowState} | visible={IsVisible} | taskbar={ShowInTaskbar} | active={IsActive} | startup={App.LaunchedAtStartup} | afterUpdate={App.LaunchedAfterUpdate}");
             }
             catch { }
         }

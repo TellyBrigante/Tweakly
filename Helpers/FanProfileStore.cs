@@ -53,7 +53,7 @@ public static class FanProfileStore
                 if (info.Length is <= 0 or > MaximumProfileBytes)
                 {
                     AppLog.Write(
-                        $"Ventilation : profil ignore ({Path.GetFileName(path)}), taille invalide ({info.Length} octet(s)).");
+                        $"Ventilation : profil ignoré ({Path.GetFileName(path)}), taille invalide ({info.Length} octet(s)).");
                     continue;
                 }
 
@@ -63,7 +63,7 @@ public static class FanProfileStore
                 if (document is not null && TryValidate(document, out validationError))
                     return document;
                 AppLog.Write(
-                    $"Ventilation : profil ignore ({Path.GetFileName(path)}) : {validationError}");
+                    $"Ventilation : profil ignoré ({Path.GetFileName(path)}) : {validationError}");
             }
             catch (Exception ex)
             {
@@ -79,7 +79,7 @@ public static class FanProfileStore
         ArgumentNullException.ThrowIfNull(document);
         if (!TryValidate(document, out error))
         {
-            AppLog.Write("Ventilation : sauvegarde refusee : " + error);
+            AppLog.Write("Ventilation : sauvegarde refusée : " + error);
             return false;
         }
 
@@ -155,11 +155,11 @@ public static class FanProfileStore
         ArgumentNullException.ThrowIfNull(document);
         var errors = new List<string>();
         if (document.SchemaVersion != 1)
-            errors.Add($"schema {document.SchemaVersion} non pris en charge");
+            errors.Add($"schéma {document.SchemaVersion} non pris en charge");
         if (string.IsNullOrWhiteSpace(document.MotherboardName) || document.MotherboardName.Length > 256)
-            errors.Add("nom de carte mere invalide");
+            errors.Add("nom de carte mère invalide");
         InRange(document.TemperatureHysteresisC, 0, 5, "hysteresis", errors);
-        InRange(document.RampUpPercentPerSecond, 2, 30, "vitesse de montee", errors);
+        InRange(document.RampUpPercentPerSecond, 2, 30, "vitesse de montée", errors);
         InRange(document.RampDownPercentPerSecond, 1, 15, "vitesse de descente", errors);
 
         if (document.Channels is null)
@@ -193,7 +193,7 @@ public static class FanProfileStore
                 channel.Curve is { Count: >= 2 } &&
                 channel.Role is FanRole.Cpu or FanRole.Chassis or FanRole.Radiator);
             if (document.AutomaticControlEnabled && !hasUsableCurves)
-                errors.Add("controle automatique demande sans courbe utilisable");
+                errors.Add("contrôle automatique demandé sans courbe utilisable");
         }
 
         error = string.Join(" | ", errors.Distinct(StringComparer.Ordinal));
@@ -236,7 +236,7 @@ public static class FanProfileStore
         }
         catch (Exception ex)
         {
-            AppLog.ErrorOnce("fan-curve-refresh-" + channel.Id, "Ventilation : recalcul de courbe ignore", ex);
+            AppLog.ErrorOnce("fan-curve-refresh-" + channel.Id, "Ventilation : recalcul de courbe ignoré", ex);
             return channel;
         }
     }
@@ -281,7 +281,7 @@ public static class FanProfileStore
 
         if (channel.IdleTemperatureC is double idle &&
             (!double.IsFinite(idle) || idle is < -20 or > 120))
-            errors.Add($"canal {channel.Id} : temperature au repos invalide");
+            errors.Add($"canal {channel.Id} : température au repos invalide");
         if (channel.ThermalTrials is null ||
             channel.ThermalTrials.Any(static trial =>
                 trial is null ||
@@ -341,7 +341,7 @@ public static class FanProfileStore
         }
 
         if (curve[^1].DutyPercent < 99.9)
-            errors.Add($"canal {channelId} : courbe {name} sans point de securite a 100 %");
+            errors.Add($"canal {channelId} : courbe {name} sans point de sécurité à 100 %");
     }
 
     private static void InRange(
